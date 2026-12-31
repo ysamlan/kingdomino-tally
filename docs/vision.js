@@ -25,6 +25,14 @@ const Vision = (() => {
       W = Math.floor(w / z),
       H = Math.floor(h / z),
       size = W * H;
+    // A nearly black tabletop otherwise joins all the dark tiles in one blob.
+    let darkBorder = 0;
+    for (let i = 0; i < 20; i++) {
+      const x = Math.floor(((i + 0.5) * w) / 20),
+        y = Math.floor(((i + 0.5) * h) / 20);
+      for (const pos of [x, (h - 1) * w + x, y * w, (y + 1) * w - 1])
+        if (Math.max(data[4 * pos], data[4 * pos + 1], data[4 * pos + 2]) < 85) darkBorder++;
+    }
     const raw = new Uint8Array(size),
       mask = raw.slice();
     for (let y = 0; y < H; y++)
@@ -42,8 +50,9 @@ const Vision = (() => {
             sum += v;
             sq += v * v;
             if (
-              ((g > r + 6 || b > r + 10 || r - b > 0.49 * r || r > g * 1.6) && Math.max(r, g, b) > 60) ||
-              v < 102
+              ((g > r + 6 || b > r + 10 || r - b > 0.49 * r || r > g * 1.6) &&
+                Math.max(r, g, b) > 60) ||
+              (v < 102 && (darkBorder < 60 || v > 65))
             )
               color++;
           }
@@ -322,7 +331,8 @@ const Vision = (() => {
         else if (ch / v > 0.48 && hue >= 190 && hue < 241 && b > 122) votes.water++;
         else if (hue >= 117 && hue < 192 && ch > 19) votes.forest++;
         else if (hue > 56 && hue < 117 && ch > 40 && v > 105) votes.grass++;
-        else if (hue >= 27 && hue <= 56 && ch / v > 0.455 && v > 128) votes.field++;
+        else if (hue >= 27 && hue <= 56 && ch / v > (hue < 36 && r < 180 ? 0.52 : 0.455) && v > 128)
+          votes.field++;
         else if (ch < 64 && r > 170 && g > 139 && b > 106) votes.empty++;
         else if (r > g && g > b && r < 196 && ch / v < 0.5) votes.swamp++;
         if (r > g * 1.38 && g > 50) warm++;
@@ -415,11 +425,70 @@ const Vision = (() => {
     return found.slice(0, 4);
   }
 
+  // The original edition has a pale band below a gold crown. Look for
+  // the band, yellow above it, and light trim on both sides in each rotation.
+  function classicCrowns(p) {
+    let best = 0;
+    for (const [origin, across, down] of [
+      [0, 1, S],
+      [S - 1, S, -1],
+      [S * S - 1, -1, -S],
+      [S * (S - 1), -S, 1],
+    ]) {
+      const hits = [];
+      const light = (i) => Math.min(p[i], p[i + 1], p[i + 2]) > 150 && p[i + 1] - p[i + 2] < 50;
+      for (let y = 14; y <= 34; y++) {
+        for (let x = 14; x < S - 14; x += 2) {
+          const i = 3 * (origin + x * across + y * down);
+          if (!light(i)) continue;
+          let white = 0,
+            gold = 0;
+          for (let j = -8; j <= 8; j++) {
+            const k = i + 3 * j * across;
+            if (light(k) || light(k - 3 * down)) white++;
+            for (const dy of [4, 6, 8]) {
+              const a = k - 3 * dy * down;
+              if (p[a] >= p[a + 1] && p[a] > 150 && p[a + 1] > 125 && p[a + 1] - p[a + 2] > 60)
+                gold++;
+            }
+          }
+          if (white < 11 || gold < 23) continue;
+          const trim = (sign) => {
+            let count = 0;
+            for (let u = 8; u <= 14; u++)
+              for (let v = 3; v <= 13; v++)
+                if (light(i + 3 * (sign * u * across - v * down))) count++;
+            return count;
+          };
+          if (trim(-1) >= 7 && trim(1) >= 7) hits.push([x, y]);
+        }
+      }
+      for (const [x, y] of hits) {
+        if (x > 38 && x < S - 38) continue;
+        let count = 1;
+        const step = x < S / 2 ? 30 : -30;
+        while (
+          count < 3 &&
+          hits.some(([u, v]) => Math.abs(u - x - step * count) < 7 && Math.abs(v - y) < 6)
+        )
+          count++;
+        best = Math.max(best, count);
+      }
+    }
+    return best;
+  }
+
+  // Blue Orange tile charts (original p. 28, 2025 p. 4) agree on these limits. Only constrain guesses,
+  // leaving the scorer and manual corrections independent of the inventory.
+  const maxCrowns = { forest: 1, field: 1, water: 1, grass: 2, swamp: 2, mine: 3, empty: 0 };
+
   function readCell(p) {
     const { type, conf, stats } = terrain(p);
     const peaks = findCrowns(p);
     const found = [];
     for (const v of peaks) {
+      // Clipped, weak matches can belong to the neighboring square.
+      if (v.score < 0.54 && Math.min(v.x, v.y, S - v.x, S - v.y) < 12) continue;
       let red = 0,
         white = 0,
         gold = 0;
@@ -458,8 +527,9 @@ const Vision = (() => {
       )
         found.push(v);
     }
-    let crowns = Math.min(found.length, 3);
-    let note = conf < 0.29 ? 'Check terrain' : found.some((v) => v.score < 0.54) ? 'Check crowns' : '';
+    let crowns = Math.min(found.length, maxCrowns[type]);
+    let note = conf < 0.29 ? 'Check terrain' : '';
+    if (found.length > crowns || found.some((v) => v.score < 0.54)) note = 'Check crowns';
     if (stats.white >= 10) note = 'Glare';
     // A wheat mill has one crown. If the emblem is lost to a reflection,
     // estimate from the dark building on the yellow field and request review.
@@ -468,20 +538,111 @@ const Vision = (() => {
       note = 'Possible mill under glare';
     }
     const castle =
+      (stats.field > 20 && stats.warm > 15 && brightEmblem(p)) ||
       stats.pink > 24 ||
+      (stats.water > 20 && stats.empty > 20 && stats.white > 15) ||
       (stats.mine > 26 && (stats.water > 12 || (stats.forest > 9 && stats.dark > 65))) ||
-      (stats.field > 17 && stats.swamp > 20 && stats.warm > 10 && stats.dark < 4 && stats.white < 10);
-    return { type, crowns: type === 'empty' ? 0 : crowns, note, castle: castle && !crowns };
+      (stats.field > 17 &&
+        stats.swamp > 20 &&
+        stats.warm > 10 &&
+        stats.dark < 4 &&
+        stats.white < 10);
+    return {
+      type,
+      crowns,
+      note,
+      castle: castle && !crowns,
+      conf,
+      stats,
+      hasRedCrown: found.some((v) => v.score > 0.62),
+    };
   }
+
+  // Yellow starting squares have a bright central emblem on a dark inset.
+  function brightEmblem(p) {
+    function green(x, y) {
+      let total = 0;
+      for (let j = y - 5; j <= y + 5; j++)
+        for (let i = x - 5; i <= x + 5; i++) total += p[(j * S + i) * 3 + 1];
+      return total / 121;
+    }
+    return (
+      green(56, 56) > 40 + Math.max(green(30, 30), green(82, 30), green(30, 82), green(82, 82))
+    );
+  }
+
+  // Only reclassify uncertain squares when their colors match the surface
+  // visible just outside the kingdom. Cropped photos may have no such margin.
+  function tableColor({ data, width, height }, map, n) {
+    const samples = [];
+    const offset = 0.2 / n;
+    for (let i = 0; i < 4 * n; i++) {
+      const t = (i + 0.5) / (4 * n);
+      for (const [u, v] of [
+        [t, -offset],
+        [t, 1 + offset],
+        [-offset, t],
+        [1 + offset, t],
+      ]) {
+        const [x, y] = map(u, v).map(Math.round);
+        if (x < 0 || x >= width || y < 0 || y >= height) continue;
+        const k = (y * width + x) * 4;
+        samples.push([data[k], data[k + 1], data[k + 2]]);
+      }
+    }
+    if (samples.length < 4 * n) return null;
+    const color = [0, 1, 2].map((c) => mid(samples.map((s) => s[c])));
+    const similar = samples.filter((s) => s.every((v, i) => Math.abs(v - color[i]) < 30));
+    return similar.length > samples.length / 2 ? color : null;
+  }
+
+  function matchesTable(p, color) {
+    let matches = 0;
+    for (let y = 16; y < S - 16; y += 4)
+      for (let x = 16; x < S - 16; x += 4) {
+        const k = 3 * (y * S + x);
+        if (color.every((v, c) => Math.abs(v - p[k + c]) < 32)) matches++;
+      }
+    return matches > 0.7 * 400; // 20 × 20 interior samples
+  }
+
+  function readClassic(cell, crowns) {
+    const { stats } = cell;
+    // The original forest is olive and its mines are gray with yellow rock.
+    if (crowns === 3 || (stats.dark > 35 && stats.mine > 10 && stats.grass < 10))
+      cell.type = 'mine';
+    else if (stats.grass > 15 && (stats.dark > 5 || stats.swamp > 15)) cell.type = 'forest';
+    else if (cell.type === 'empty' && (stats.swamp > 15 || (stats.warm > 5 && stats.white > 5)))
+      cell.type = 'swamp';
+    cell.crowns = Math.min(crowns, maxCrowns[cell.type]);
+    cell.castle =
+      cell.castle ||
+      (cell.type === 'field' && stats.field < 50 && stats.swamp > 10 && stats.empty > 8);
+    if (crowns) cell.note = 'Check crowns';
+  }
+
   function scan(img, corners, n = 5) {
     const map = project(corners);
-    const cells = Array.from({ length: n * n }, (_, i) =>
-      readCell(tile(img, map, i % n, Math.floor(i / n), n)),
+    const tiles = Array.from({ length: n * n }, (_, i) =>
+      tile(img, map, i % n, Math.floor(i / n), n),
     );
+    const cells = tiles.map(readCell);
+    // Require evidence across squares so a reflection on one tile can't
+    // switch the entire board to the older color palette.
+    if (!cells.some((cell) => cell.hasRedCrown)) {
+      const classic = tiles.map(classicCrowns);
+      if (classic.filter(Boolean).length >= 2)
+        cells.forEach((cell, i) => readClassic(cell, classic[i]));
+    }
+    const table = tableColor(img, map, n);
+    if (table)
+      cells.forEach((cell, i) => {
+        if (!cell.castle && !cell.crowns && cell.conf < 0.35 && matchesTable(tiles[i], table))
+          cells[i] = { type: 'empty', crowns: 0, note: 'Check gap' };
+      });
     const center = (cells.length - 1) / 2;
     const anchors = cells.map((c, i) => (c.castle ? i : -1)).filter((i) => i >= 0);
-    const castle = anchors.includes(center) ? center : anchors.length === 1 ? anchors[0] : center;
-    if (anchors.length === 1) cells[castle] = { type: 'castle', crowns: 0, note: '' };
+    if (anchors.length === 1) cells[anchors[0]] = { type: 'castle', crowns: 0, note: '' };
     else cells[center].note = 'Set the castle location';
     return cells.map(({ type, crowns, note }) => ({ type, crowns, note }));
   }

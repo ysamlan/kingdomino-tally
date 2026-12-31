@@ -1,22 +1,30 @@
 # Kingdomino Tally
 
-Take a photo of your kingdom and see which territories earned the most points. Kingdomino Tally counts crowns, groups connected terrain and compares everyone's scores. Tap a square to correct it and the totals update immediately.
+Take a photo of your Kingdomino board to count crowns and score each territory. Tap a score on the photo to see which squares earned those points, or switch to the grid to correct a tile.
 
 **[Open Kingdomino Tally](https://ysamlan.github.io/kingdomino-tally/)**
 
-[<img src="screenshots/home.png" width="48%" alt="Choose a photo, manual entry or a sample kingdom">](screenshots/home.png)
-[<img src="screenshots/score.png" width="48%" alt="Editable sample kingdom scoring 44 points across six territories">](screenshots/score.png)
+[![A photographed Kingdomino board with points over each scoring territory and a 44-point total](screenshots/photo-score.jpg)](screenshots/photo-score.jpg)
 
 ## Score a round
 
 1. Choose **5 × 5** for a standard game or **7 × 7** for a two-player Mighty Duel. Pick **Take photo**, **Upload photos** or **Enter manually**. You can also explore a board with **Try a sample**.
 2. Photograph from above in soft light. Remove the castle tower if it casts a shadow. Leave space between kingdoms for automatic detection, or take a separate photo for each player. **Add player** lets you add a board later.
 3. Look over the grid, especially squares marked **?**. Tap a square to compare it with the photo and change its terrain or crown count. Use **Adjust grid** if the lines are off. Rescanning replaces that board's edits.
-4. Tap a territory to see its squares. Turn on **Middle Kingdom** or **Harmony** if you're using those bonuses. The same settings apply to everyone.
+4. Switch to **Photo** to see each territory’s points on the board. Tap a score to highlight its squares. **Grid** takes you back to editing. **Full photo** shows the original framing.
+5. Turn on **Middle Kingdom** or **Harmony** if you're using those bonuses. The same settings apply to everyone.
 
 **Can’t open a HEIC photo?** If your browser interrupts the scan, export the photo as a JPEG or PNG on your device and try again.
 
 **Missing corners or gaps?** Select **Set corners by hand for irregular boards** before taking a photo. Line up the corners of the entire imaginary square, including the gaps. The scanner can mistake the tabletop for terrain even when the grid lines match. Mark each gap **Empty** and tap the starting square to set it to **Castle**, even if it’s off-center. Double-check crowns in large territories, where one extra crown can change the score by many points. If the same layout fits several ways, confirm the intended center before scoring the bonus.
+
+<details>
+<summary>Home screen and editable sample grid</summary>
+
+[<img src="screenshots/home.png" width="48%" alt="Choose a photo, manual entry or a sample kingdom">](screenshots/home.png)
+[<img src="screenshots/score.png" width="48%" alt="Editable sample kingdom scoring 44 points across six territories">](screenshots/score.png)
+
+</details>
 
 ## How the score works
 
@@ -26,7 +34,7 @@ Each group of matching terrain connected along edges earns its number of squares
 
 ## What happens to the photo?
 
-The photo stays in browser memory. The app saves up to 50 rounds on this device, including player names and editable grids, without saving the images. Reopen a round from **History** to make changes. No API key or external recognition service is needed.
+The photo stays in browser memory. Photo view is available only during the current round. The app saves up to 50 rounds on this device, including player names and editable grids, without saving the images. Reopen a round from **History** to make changes. No API key or external recognition service is needed.
 
 The scanner uses JavaScript and Canvas. A browser worker finds board edges, corrects perspective, estimates terrain from color and texture and checks for crowns at different scales and orientations. The crown template is an averaged pattern. Glare, shadows, a busy table and small or overlapping boards can fool it. Review each result, particularly in 7 × 7 mode, which has been tested with a synthetic image and still needs real-board validation.
 

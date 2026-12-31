@@ -5,8 +5,9 @@
 **Scanner validation** — Before promoting photo accuracy, check new boards under different lighting and photograph an actual two-player 7×7 game. Scoring and the scanner need separate tests.
 
 - docs/vision.js finds board boundaries, maps the grid through a perspective transform and estimates terrain and crowns. docs/worker.js runs that work off the UI thread. docs/pattern.js is an averaged statistical crown template. docs/score.js groups orthogonally connected terrain. docs/app.js handles correction, history, players and bonus toggles.
-- No personal board images belong in Git. Keep DM Sans and Crimson Pro OFL notices, the background credit and the independent companion disclaimer. Verify the template and illustration provenance. Use only the app's own sample graphics for public examples.
+- Keep original board photos out of Git. The owner approved the cropped scoring screenshot in [photo-score.jpg](screenshots/photo-score.jpg) for the README. Use the app's sample graphics for other examples unless the owner approves another screenshot. Keep DM Sans and Crimson Pro OFL notices, the background credit and the independent companion disclaimer. Verify the template and illustration provenance.
 - When refreshing [README screenshots](screenshots/), use a clean browser without personal history. Capture the home screen and the **Try a sample** score view, review both images for private information and keep them outside `docs/`.
+- Before staging any image, run `exiftool -a -G1 -s -EXIF:all -GPS:all -XMP:all -IPTC:all path/to/image`. Remove any location data and check the final file again before committing. A later deletion leaves the original file in Git history.
 
 ## Prepare a release branch
 

@@ -1,0 +1,11 @@
+Kingdomino Tally
+Copyright 2026 Kingdomino Tally contributors
+Original software licensed under the Apache License, Version 2.0 (LICENSE.txt).
+
+Kingdomino is a game by Bruno Cathala, published by Blue Orange. This is an
+independent scoring aid. Names and trademarks belong to their respective
+owners. No endorsement or affiliation is implied.
+
+DM Sans and Crimson Pro use the SIL Open Font License 1.1.
+See dm-sans-license.txt and crimson-pro-license.txt.
+The countryside illustration was generated with ChatGPT.

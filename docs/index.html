@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Kingdomino Tally</title>
+    <meta name="theme-color" content="#f8f6ed" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="flag.svg" />
+  </head>
+  <body>
+    <header>
+      <button data-act="home" class="brand"><img src="flag.svg" alt="" />Kingdomino Tally</button>
+      <nav>
+        <button data-act="history" aria-label="History">
+          <i data-icon="history"></i><span>History</span></button
+        ><button data-act="help" aria-label="How to use">
+          <i data-icon="help"></i><span>How to use</span>
+        </button>
+      </nav>
+    </header>
+    <main></main>
+    <input hidden id="camera" type="file" accept="image/*" capture="environment" />
+    <input hidden id="photos" type="file" accept="image/*" multiple />
+    <dialog aria-labelledby="dlgTitle"></dialog>
+    <script src="score.js"></script>
+    <script src="pattern.js"></script>
+    <script src="vision.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

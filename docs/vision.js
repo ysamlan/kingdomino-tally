@@ -615,8 +615,10 @@ const Vision = (() => {
     else if (cell.type === 'empty' && (stats.swamp > 15 || (stats.warm > 5 && stats.white > 5)))
       cell.type = 'swamp';
     cell.crowns = Math.min(crowns, maxCrowns[cell.type]);
+    // A classic crown rules out the first pass's color-only castle guess.
+    // The pale classic tower itself can look like gold bands on a field.
     cell.castle =
-      cell.castle ||
+      (cell.castle && !cell.crowns) ||
       (cell.type === 'field' && stats.field < 50 && stats.swamp > 10 && stats.empty > 8);
     if (crowns) cell.note = 'Check crowns';
   }

@@ -32,11 +32,13 @@ for (const [i, p] of [
   [0, 1],
 ].entries())
   assert.ok(Math.hypot(...map(...p).map((x, j) => x - corners[i][j])) < 0.001);
-const image = { width: 900, height: 550, data: new Uint8ClampedArray(900 * 550 * 4).fill(234) };
-for (const x of [30, 480])
-  for (let y = 75; y < 475; y++)
-    for (let i = x; i < x + 390; i++) image.data.set([35, 100, 80, 255], 4 * (i + y * 900));
-assert.equal(v.locate(image).length, 2);
+for (const table of [234, 30]) {
+  const image = { width: 900, height: 550, data: new Uint8ClampedArray(900 * 550 * 4).fill(table) };
+  for (const x of [30, 480])
+    for (let y = 75; y < 475; y++)
+      for (let i = x; i < x + 390; i++) image.data.set([35, 100, 80, 255], 4 * (i + y * 900));
+  assert.equal(v.locate(image).length, 2);
+}
 console.log('Grid, scoring, bonus and multi-board checks passed');
 // A cropped 5x5 kingdom with a missing domino at the corner.
 // Orthogonal gaps split otherwise identical terrain and the castle can move.
@@ -118,12 +120,15 @@ console.log('Irregular boards and 7x7 image scan passed');
     for (const dx of [-12, 10]) paint(x + dx, y - 12, 3, 12, white);
   }
   paint(2 * side, side, side, side, [50, 50, 65]);
+  // The blue and dark patches also match the first pass's castle heuristic.
+  paint(2 * side, side + 65, side, 40, [10, 90, 180]);
   for (const offset of [22, 52]) {
     band(side + offset, side + 23);
     band(2 * side + offset, side + 23);
   }
   band(2 * side + 82, side + 23);
   const classic = v.scan(img, bounds);
+  assert.equal(classic[6].type, 'castle');
   assert.equal(classic[0].type, 'forest');
   assert.equal(classic[0].crowns, 1);
   assert.equal(classic[1].type, 'mine');
@@ -131,6 +136,7 @@ console.log('Irregular boards and 7x7 image scan passed');
   assert.ok(classic[0].note);
   assert.equal(classic[2].crowns, 0);
   const rotated = v.scan(img, [...bounds.slice(1), bounds[0]]);
+  assert.equal(rotated[16].type, 'castle');
   assert.equal(rotated[20].crowns, 1);
   assert.equal(rotated[15].crowns, 3);
   console.log('Off-center castle, tabletop gaps and classic crown checks passed');

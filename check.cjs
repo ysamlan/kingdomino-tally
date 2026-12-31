@@ -32,11 +32,13 @@ for (const [i, p] of [
   [0, 1],
 ].entries())
   assert.ok(Math.hypot(...map(...p).map((x, j) => x - corners[i][j])) < 0.001);
-const image = { width: 900, height: 550, data: new Uint8ClampedArray(900 * 550 * 4).fill(234) };
-for (const x of [30, 480])
-  for (let y = 75; y < 475; y++)
-    for (let i = x; i < x + 390; i++) image.data.set([35, 100, 80, 255], 4 * (i + y * 900));
-assert.equal(v.locate(image).length, 2);
+for (const table of [234, 30]) {
+  const image = { width: 900, height: 550, data: new Uint8ClampedArray(900 * 550 * 4).fill(table) };
+  for (const x of [30, 480])
+    for (let y = 75; y < 475; y++)
+      for (let i = x; i < x + 390; i++) image.data.set([35, 100, 80, 255], 4 * (i + y * 900));
+  assert.equal(v.locate(image).length, 2);
+}
 console.log('Grid, scoring, bonus and multi-board checks passed');
 // A cropped 5x5 kingdom with a missing domino at the corner.
 // Orthogonal gaps split otherwise identical terrain and the castle can move.
@@ -80,3 +82,62 @@ assert.equal(grid.filter((c) => c.type === 'empty').length, 2);
 assert.equal(grid[24].type, 'castle');
 assert.equal(score(grid, 7).largest, 46);
 console.log('Irregular boards and 7x7 image scan passed');
+
+// Test both the shape of the older crown bands and the base-game limits.
+// Use synthetic color blocks so no photographs or printed artwork are needed.
+{
+  const side = 112,
+    size = 7 * side;
+  const img = { width: size, height: size, data: new Uint8ClampedArray(size * size * 4) };
+  function paint(x, y, width, height, rgb) {
+    for (let j = y; j < y + height; j++)
+      for (let i = x; i < x + width; i++) img.data.set([...rgb, 255], 4 * (j * size + i));
+  }
+  const wood = [210, 168, 124];
+  paint(0, 0, size, size, wood);
+  paint(side, side, 5 * side, 5 * side, [35, 126, 95]);
+  paint(3 * side, 4 * side, side, side, wood);
+  paint(5 * side, 3 * side, side, side, wood);
+  paint(2 * side, 2 * side, side, side, [166, 107, 35]);
+  paint(2 * side + 39, 2 * side + 39, 34, 34, [240, 202, 142]);
+  const bounds = [
+    [1, 1],
+    [6, 1],
+    [6, 6],
+    [1, 6],
+  ].map((pair) => pair.map((x) => x * side));
+  const result = v.scan(img, bounds);
+  assert.equal(result[6].type, 'castle');
+  assert.deepEqual(
+    result.flatMap((cell, i) => (cell.type === 'empty' ? [i] : [])),
+    [14, 17],
+  );
+
+  function band(x, y) {
+    const white = [240, 240, 240];
+    paint(x - 10, y - 9, 21, 8, [230, 189, 35]);
+    paint(x - 10, y - 1, 21, 3, white);
+    for (const dx of [-12, 10]) paint(x + dx, y - 12, 3, 12, white);
+  }
+  paint(2 * side, side, side, side, [50, 50, 65]);
+  // The blue and dark patches also match the first pass's castle heuristic.
+  paint(2 * side, side + 65, side, 40, [10, 90, 180]);
+  for (const offset of [22, 52]) {
+    band(side + offset, side + 23);
+    band(2 * side + offset, side + 23);
+  }
+  band(2 * side + 82, side + 23);
+  const classic = v.scan(img, bounds);
+  assert.equal(classic[6].type, 'castle');
+  assert.equal(classic[0].type, 'forest');
+  assert.equal(classic[0].crowns, 1);
+  assert.equal(classic[1].type, 'mine');
+  assert.equal(classic[1].crowns, 3);
+  assert.ok(classic[0].note);
+  assert.equal(classic[2].crowns, 0);
+  const rotated = v.scan(img, [...bounds.slice(1), bounds[0]]);
+  assert.equal(rotated[16].type, 'castle');
+  assert.equal(rotated[20].crowns, 1);
+  assert.equal(rotated[15].crowns, 3);
+  console.log('Off-center castle, tabletop gaps and classic crown checks passed');
+}

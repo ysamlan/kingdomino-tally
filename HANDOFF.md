@@ -34,6 +34,18 @@ Open [the local app](http://127.0.0.1:8080/). Also test the project prefix. In a
 
 In Safari on an iPhone and Chrome on Android, test the camera, photo picker, rotation, cancellation, a broken image, manual entry, the keyboard covering the bottom of the screen, history and reload. Confirm no network request contains image data, player names or scores. Check that the app works when local storage is unavailable or explains the limitation. History stays with the browser origin. It will not migrate from the existing host. Both Pages projects would share the ysamlan.github.io origin, so retain distinct storage keys and keep sensitive data out of storage.
 
+## Check both artwork styles
+
+The base-game tile charts in the [original rules, page 28](https://blueorangegames.eu/wp-content/uploads/2017/04/KINGDOMINO_rules_ML.pdf#page=28) and the [redrawn rules, page 4](https://blueorangegames.eu/wp-content/uploads/2025/01/Kingdomino-V2-rules-UK.pdf#page=4) show the same maximum crowns per square. Wheat, lake and forest allow one, grassland and swamp two, and mine three. These limits apply to scans only. Keep manual corrections editable.
+
+The scanner tries the older white-banded crowns when it finds no strong match for the newer red-banded design. It needs two squares with evidence for the older style. Partial boards, glare and low-resolution photos can defeat this check. Review the castle position and gaps before applying bonuses.
+
+Use these references for regression checks. They helped tune the scanner, so assess accuracy on fresh photos separately. Keep downloaded images and personal photos out of Git.
+
+- With bonuses off, the [2017 review’s scoring example](https://everythingboardgames.com/2017/11/kingdomino-review.html) scores 43. Check that the dark table stays outside the grid.
+- The [publisher’s printable sample, page 3](https://blueorangegames.eu/wp-content/uploads/2020/04/Kingdomino-Free-Sample-EN.pdf#page=3) has 24 original-style dominoes. Compare the 48 squares inside the dashed cut lines individually. This checks terrain and crowns with known boundaries. The sheet is not a playable grid.
+- The rearranged yellow calibration board scores 56. Look for the castle at B2, gaps at E3 and C4, and one crown at C5. A second crown on C5 incorrectly adds 12 points. Verify that a manual edit to two crowns gives 68 and undo restores 56.
+
 ## Release and verify
 
 1. Run `actionlint .github/workflows/pages.yml` when changing the workflow. Review the staged diff and run `git diff --cached --check`. Push the branch and open a PR into `main`. Confirm the test job passes and artifact upload and deployment are skipped.

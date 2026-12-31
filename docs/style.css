@@ -632,7 +632,7 @@ canvas {
   box-shadow: 0 0 0 2px #fffef9, 0 2px 7px #0008;
   font-size: clamp(13px, 4cqi, 19px);
 }
-.photoBoard.highlight .mapScore[aria-pressed=false] {
+:where(.photoBoard.highlight) .mapScore[aria-pressed=false] {
   opacity: 0.45;
 }
 .photoBoard .mapScore:is(:hover, :focus-visible, [aria-pressed=true]) {

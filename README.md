@@ -2,7 +2,8 @@
 
 Take a photo of your kingdom and see which territories earned the most points. Kingdomino Tally counts crowns, groups connected terrain and compares everyone's scores. Tap a square to correct it and the totals update immediately.
 
-![The illustrated sample kingdom and its territory scores](screenshots/sample.svg)
+[<img src="screenshots/home.png" width="48%" alt="Choose a photo, manual entry or a sample kingdom">](screenshots/home.png)
+[<img src="screenshots/score.png" width="48%" alt="Editable sample kingdom scoring 44 points across six territories">](screenshots/score.png)
 
 ## Score a round
 
@@ -14,6 +15,8 @@ Take a photo of your kingdom and see which territories earned the most points. K
 **Missing corners or gaps?** Select **Set corners by hand for irregular boards** before taking a photo. Line up the corners of the entire imaginary square, including the gaps. Mark unfilled spaces **Empty** and check the castle position. An off-center castle is fine. If the same layout fits several ways, confirm the intended center before scoring the bonus.
 
 ## How the score works
+
+In the [illustrated sample](screenshots/sample.svg), the six forest squares contain two crowns. That territory earns 12 of the kingdom’s 44 points.
 
 Each group of matching terrain connected along edges earns its number of squares multiplied by its crowns. Diagonal neighbors, the castle and empty spaces do not connect territories. Middle Kingdom awards 10 for a centered castle. Harmony awards 5 for filling the grid. A tie goes to the largest single territory, then the most crowns. This tool scores the layout you enter and does not check the legality of every placement.
 
@@ -29,7 +32,7 @@ From the repository root, run the following commands and open [localhost:8080](h
 
 ```sh
 node check.cjs
-python3 -m http.server 8080 --directory docs
+python3 -m http.server 8080 --bind 127.0.0.1 --directory docs
 ```
 
 The complete app is in `docs/`. The [release handoff](HANDOFF.md) covers testing and GitHub Pages deployment via Actions.

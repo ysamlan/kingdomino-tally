@@ -229,10 +229,18 @@ h1 {
   box-shadow: 0 1px 5px #28423822;
 }
 .foot {
-  margin: 22px auto 0;
+  margin: 12px auto 0;
   justify-content: center;
-  gap: 7px;
+  flex-wrap: wrap;
+  gap: 0 18px;
   font-size: 13px;
+}
+.foot p {
+  gap: 7px;
+}
+.foot a {
+  padding: 10px 0;
+  text-underline-offset: 3px;
 }
 .homeBelow {
   margin-top: 22px;

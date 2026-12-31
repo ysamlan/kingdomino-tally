@@ -2,6 +2,8 @@
 
 Take a photo of your kingdom and see which territories earned the most points. Kingdomino Tally counts crowns, groups connected terrain and compares everyone's scores. Tap a square to correct it and the totals update immediately.
 
+**[Open Kingdomino Tally](https://ysamlan.github.io/kingdomino-tally/)**
+
 [<img src="screenshots/home.png" width="48%" alt="Choose a photo, manual entry or a sample kingdom">](screenshots/home.png)
 [<img src="screenshots/score.png" width="48%" alt="Editable sample kingdom scoring 44 points across six territories">](screenshots/score.png)
 
@@ -12,7 +14,9 @@ Take a photo of your kingdom and see which territories earned the most points. K
 3. Look over the grid, especially squares marked **?**. Tap a square to compare it with the photo and change its terrain or crown count. Use **Adjust grid** if the lines are off. Rescanning replaces that board's edits.
 4. Tap a territory to see its squares. Turn on **Middle Kingdom** or **Harmony** if you're using those bonuses. The same settings apply to everyone.
 
-**Missing corners or gaps?** Select **Set corners by hand for irregular boards** before taking a photo. Line up the corners of the entire imaginary square, including the gaps. Mark unfilled spaces **Empty** and check the castle position. An off-center castle is fine. If the same layout fits several ways, confirm the intended center before scoring the bonus.
+**Can’t open a HEIC photo?** If your browser interrupts the scan, export the photo as a JPEG or PNG on your device and try again.
+
+**Missing corners or gaps?** Select **Set corners by hand for irregular boards** before taking a photo. Line up the corners of the entire imaginary square, including the gaps. The scanner can mistake the tabletop for terrain even when the grid lines match. Mark each gap **Empty** and tap the starting square to set it to **Castle**, even if it’s off-center. Double-check crowns in large territories, where one extra crown can change the score by many points. If the same layout fits several ways, confirm the intended center before scoring the bonus.
 
 ## How the score works
 

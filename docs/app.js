@@ -150,7 +150,10 @@ function home() {
  <div class="options">${button('manual', 'Enter manually', 'edit')}${button('sample', 'Try a sample', 'board')}</div></div></section>
  <div class="row homeBelow"><span class="hint">Board size</span><div class="seg">${[5, 7].map((n) => button('size/' + n, n + ' × ' + n, '', n == size ? 'active' : '')).join('')}</div></div>
  <label class="manual-grid"><input type="checkbox" id="irregular" ${manualGrid ? 'checked' : ''}> Set corners by hand for irregular boards</label>
- <p class="row foot">${icon('lock', 15)} Photos stay on this device</p>`;
+ <footer class="row foot">
+   <p class="row">${icon('lock', 15)} Photos stay on this device</p>
+   <a href="https://github.com/ysamlan/kingdomino-tally" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+ </footer>`;
   window.scrollTo(0, 0);
 }
 function help() {

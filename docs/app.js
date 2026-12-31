@@ -161,7 +161,7 @@ function help() {
     'How to use',
     `<h3>Take a photo</h3><p>Use a plain, contrasting table and soft light. Remove the castle tower if you can. Keep all four corners in view and leave space between kingdoms. A separate photo per player is most reliable. Choose 7 × 7 before scanning a Mighty Duel board.</p>
  <h3>Irregular shapes</h3><p>Choose Set corners by hand, then photograph one kingdom. Place the grid over the full 5 × 5 or 7 × 7 footprint, even where a corner is missing. Check the castle and tap any unfilled square to mark it Empty. If the kingdom could fit more than one way, confirm its placement before applying the center bonus.</p><h3>Check the scan</h3><p>Tap any square to compare it with the photo. A ? marks a reading to review. Use Adjust grid to line up the four corners with the entire square, including empty spaces. For missed players, add the same image again and adjust the grid.</p>
- <h3>Count points</h3><p>Each connected territory scores its area times its crowns. Only sides connect. The castle and gaps score zero. Optional bonuses apply to every player. Ties go to the largest territory, then the most crowns.</p>
+ <h3>Count points</h3><p>Each connected territory scores its area times its crowns. Only sides connect. The castle and gaps score zero. Switch to Photo to see points on your board. Tap a score to highlight its territory. Switch back to Grid to edit squares. Optional bonuses apply to every player. Ties go to the largest territory, then the most crowns.</p>
  <h3>Save and edit</h3><p>Changes save immediately on this device. History keeps up to 50 rounds, without photos. Opening a round lets you keep editing. Use Undo to step back during a session.</p>
  <details><summary>Credits and licenses</summary><p>Unofficial companion for Kingdomino by Bruno Cathala, published by Blue Orange. <a href="https://blueorangegames.eu/wp-content/uploads/2025/01/Kingdomino-V2-rules-UK.pdf">Game rules</a>. Original code under <a href="LICENSE.txt">Apache 2.0</a>. <a href="NOTICE.txt">Notices</a>. <a href="dm-sans-license.txt">DM Sans</a> and <a href="crimson-pro-license.txt">Crimson Pro</a> under SIL OFL.</p></details>`,
   );
@@ -236,6 +236,55 @@ function winners() {
     .filter((s) => s.total === top.total && s.largest === top.largest && s.crowns === top.crowns)
     .map((s) => s.i);
 }
+// Keep the photograph in camera coordinates. Project the score labels and
+// territory highlight with the same mapping used by the scanner and grid editor.
+function photoBoard(pic, n, areas, chosen) {
+  const { width, height } = pic.img;
+  const map = Vision.project(pic.corners);
+  const xs = pic.corners.map(([x]) => x),
+    ys = pic.corners.map(([, y]) => y);
+  const span = (values) => Math.max(...values) - Math.min(...values);
+  const size = 1.12 * Math.max(span(xs), span(ys));
+  const w = Math.min(width, size),
+    h = Math.min(height, size);
+  const start = (values, limit, length) =>
+    Math.max(0, Math.min(limit - length, (Math.min(...values) + Math.max(...values) - length) / 2));
+  const x = start(xs, width, w),
+    y = start(ys, height, h);
+  const point = (i, dx, dy) => map(((i % n) + dx) / n, (Math.floor(i / n) + dy) / n);
+  let shade = '';
+  if (chosen) {
+    const cutouts = chosen.list.map((i) =>
+      `M${point(i, 0, 0)}L${point(i, 1, 0)}L${point(i, 1, 1)}L${point(i, 0, 1)}Z`,
+    );
+    shade = `<path fill="#102d34" opacity=".62" fill-rule="evenodd" d="M0 0H${width}V${height}H0Z${cutouts.join('')}"/>`;
+  }
+
+  const markers = areas.map((a, i) => {
+    if (!a.points) return '';
+    // A territory's centroid can fall in a different territory. Use the nearest
+    // member square so even an L-shaped region has its label on the right tile.
+    const centers = a.list.map((k) => point(k, 0.5, 0.5));
+    const mean = (axis) => centers.reduce((sum, p) => sum + p[axis], 0) / centers.length;
+    const cx = mean(0),
+      cy = mean(1);
+    const distance = ([u, v]) => Math.hypot(u - cx, v - cy);
+    const [u, v] = centers.reduce((best, p) => (distance(p) < distance(best) ? p : best));
+    return `<button data-act="area/${i}" class="mapScore" aria-pressed="${a === chosen}"
+      aria-label="${types[a.type][0]}, ${a.points} points"
+      style="left:${100 * (u - x) / w}%;top:${100 * (v - y) / h}%;--color:${types[a.type][1]}">${a.points}</button>`;
+  });
+  return `<div class="photoBoard${chosen ? ' highlight' : ''}">
+    <svg viewBox="${x} ${y} ${w} ${h}" role="img" aria-label="Board photo with territory scores">
+      <image width="${width}" height="${height}" href="${pic.url}"/>${shade}
+    </svg>${markers.join('')}
+  </div>`;
+}
+
+function editableGrid(p, chosen) {
+  return `<div class="grid ${chosen ? 'highlight' : ''}" style="--n:${p.n}">${p.cells.map(({ type, crowns, note }, i) => `<button data-act="cell/${i}" class="cell ${note ? 'flag' : ''} ${chosen?.list.includes(i) ? 'lit' : ''}" style="--color:${types[type][1]}" aria-label="${coords(i, p.n)} ${types[type][0]}, ${crowns} ${crowns === 1 ? 'crown' : 'crowns'}${note ? ', ' + note : ''}">${art(type)}<span class="tokens">${crown.repeat(crowns)}</span></button>`).join('')}</div>`;
+}
+
 function render() {
   if (!game?.players.length) {
     home();
@@ -249,17 +298,29 @@ function render() {
     flagged = p.cells.filter((t) => t.note);
   const title = esc(nameOf(p, seat));
   const chosen = result.areas[focusArea];
+  const showPhoto = !!pic?.showPhoto;
+  const undoButton = `<button data-act="undo" ${undo.length ? '' : 'disabled'}>${icon('undo', 17)}Undo</button>`;
+  const viewSwitch = `<div class="seg boardView" role="group" aria-label="Board view">
+    <button data-act="view/grid" aria-pressed="${!showPhoto}" class="${showPhoto ? '' : 'active'}">${icon('board', 16)}Grid</button>
+    <button data-act="view/photo" aria-pressed="${showPhoto}" class="${showPhoto ? 'active' : ''}">${icon('photo', 16)}Photo</button>
+  </div>`;
   const area = (a, i) =>
     `<button data-act="area/${i}" class="area ${focusArea === i ? 'selected' : ''}"><i class="dot" style="--color:${types[a.type][1]}"></i><span>${types[a.type][0]}</span><small>${a.list.length} × ${a.crowns} ${crown}</small><b>${a.points}</b></button>`;
   const active = result.areas.filter((a) => a.points).length;
+  let hint = 'Tap a square to edit';
+  if (showPhoto) {
+    hint = active ? 'Tap a score to highlight its territory' : 'Switch to Grid to edit squares';
+    if (chosen) hint = `${types[chosen.type][0]} · ${chosen.list.length} × ${chosen.crowns} = ${chosen.points} pts`;
+  }
   main.innerHTML = `<div class="between top"><h2>${multi ? 'Table scores' : 'Your kingdom'}</h2>${button('home', 'New round', 'plus')}</div>
  ${multi ? `<div class="tabs">${game.players.map((q, i) => button('seat/' + i, `${leaders.includes(i) ? crown : ''}<span>${esc(nameOf(q, i))}</span> ${tally(q).total}`, '', seat === i ? 'active' : '')).join('')}</div>` : ''}
  <div class="work"><section class="paper card">
- <div class="panelTitle"><button style="max-width:68%;padding:4px 0;overflow-wrap:anywhere" data-act="name"><h3>${title}</h3>${icon('edit', 17)}</button><button data-act="undo" ${undo.length ? '' : 'disabled'}>${icon('undo', 17)}Undo</button></div>
- <div class="grid ${chosen ? 'highlight' : ''}" style="--n:${p.n}">${p.cells.map(({ type, crowns, note }, i) => `<button data-act="cell/${i}" class="cell ${note ? 'flag' : ''} ${chosen?.list.includes(i) ? 'lit' : ''}" style="--color:${types[type][1]}" aria-label="${coords(i, p.n)} ${types[type][0]}, ${crowns} ${crowns === 1 ? 'crown' : 'crowns'}${note ? ', ' + note : ''}">${art(type)}<span class="tokens">${crown.repeat(crowns)}</span></button>`).join('')}</div>
- ${!p.cells.some((c) => c.type === 'castle') ? '<div class="warn">Tap the starting square and choose Castle.</div>' : ''}
+ <div class="panelTitle"><button style="max-width:68%;padding:4px 0;overflow-wrap:anywhere" data-act="name"><h3>${title}</h3>${icon('edit', 17)}</button>${pic ? viewSwitch : undoButton}</div>
+ ${showPhoto ? photoBoard(pic, p.n, result.areas, chosen) : editableGrid(p, chosen)}
+ ${!p.cells.some((c) => c.type === 'castle') ? `<div class="warn">${showPhoto ? 'Switch to Grid, then tap' : 'Tap'} the starting square and choose Castle.</div>` : ''}
  ${flagged.length ? button('review', 'Check ' + flagged.length + ' marked square' + (flagged.length > 1 ? 's' : '') + ' · ' + flagged[0].note, '', 'warn') : ''}
- <div class="strip"><small>Tap a square to edit</small>${pic ? button('image', 'Photo', 'photo') + button('align', 'Adjust grid', 'crop') : ''}</div>
+ <small class="boardHint">${hint}</small>
+ ${pic ? `<div class="strip">${undoButton}${button('image', 'Full photo', 'photo')}${button('align', 'Adjust grid', 'crop')}</div>` : ''}
  <div class="between" style="margin-top:12px">${button('add', 'Add player', 'plus', 'btn')}<small>${failed ? 'Session only' : 'Autosaved'}</small></div>
  </section>
  <div><div class="heroScore between"><div><div class="eyebrow">${multi && leaders.includes(seat) ? (leaders.length > 1 ? 'Tied lead' : 'Leading score') : 'Total score'}</div><div class="stat">${result.crowns} crowns · ${result.areas.length} territories</div></div><div><b>${result.total}</b> pts</div></div>
@@ -581,6 +642,11 @@ document.addEventListener('click', (e) => {
         render();
       };
       break;
+    case 'view':
+      photoList[seat].showPhoto = v === 'photo';
+      render();
+      $('.boardView .active').focus({ preventScroll: true });
+      break;
     case 'image':
       popup(
         'Board photo',
@@ -648,6 +714,9 @@ document.addEventListener('click', (e) => {
     case 'area':
       focusArea = focusArea === i ? -1 : i;
       render();
+      if (a.classList.contains('mapScore')) {
+        $(`.mapScore[data-act="area/${i}"]`).focus({ preventScroll: true });
+      }
       break;
     case 'review':
       edit(current().cells.findIndex((t) => t.note));

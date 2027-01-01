@@ -264,7 +264,7 @@ function photoBoard(pic, n, areas, chosen) {
     const cutouts = chosen.list.map((i) =>
       `M${point(i, 0, 0)}L${point(i, 1, 0)}L${point(i, 1, 1)}L${point(i, 0, 1)}Z`,
     );
-    shade = `<path fill="#102d34" opacity=".62" fill-rule="evenodd" d="M0 0H${width}V${height}H0Z${cutouts.join('')}"/>`;
+    shade = `<path fill="#102d34" opacity=".62" fill-rule="evenodd" d="M${x} ${y}h${w}v${h}h${-w}Z${cutouts.join('')}"/>`;
   }
 
   const markers = areas.map((a, i) => {

@@ -212,3 +212,82 @@ console.log('Warm tabletop, shadowed terrain and clipped grid checks passed');
   assert.match(cells[9].note, /estimated crown/);
 }
 console.log('Lake glare, green castle and cropped mill checks passed');
+
+// A textured table can reach the frame on all sides. Fit the interior
+// before attempting to extend any edge. Only the table changes here.
+for (const n of [5, 7]) {
+  const width = n * 100 + 140;
+  const image = { width, height: width, data: new Uint8ClampedArray(width * width * 4) };
+  const colors = [
+    [209, 155, 12],
+    [50, 50, 65],
+    [160, 180, 35],
+    [35, 126, 95],
+    [24, 103, 190],
+    [153, 115, 96],
+  ];
+  const types = ['field', 'mine', 'grass', 'forest', 'water', 'swamp'];
+  for (const [table, noise] of [
+    [[120, 120, 125], 20],
+    [[190, 140, 100], 20],
+    [[216, 152, 81], 10],
+  ]) {
+    let seed = 13;
+    for (let y = 0; y < width; y++)
+      for (let x = 0; x < width; x++) {
+        const i = Math.floor((x - 70) / 100),
+          j = Math.floor((y - 70) / 100);
+        seed = (1664525 * seed + 1013904223) >>> 0;
+        const offset = noise * ((2 * seed) / 2 ** 32 - 1);
+        const rgb =
+          i < 0 || j < 0 || i >= n || j >= n
+            ? table.map((c) => c + offset)
+            : colors[(i + j) % colors.length];
+        image.data.set(rgb, 4 * (y * width + x));
+      }
+    const boards = v.locate(image, n);
+    assert.equal(boards.length, 1);
+    const { corners } = boards[0];
+    for (const [i, [x, y]] of corners.entries()) {
+      assert.ok(Math.abs(x - (i === 1 || i === 2 ? width - 70 : 70)) < 6);
+      assert.ok(Math.abs(y - (i >= 2 ? width - 70 : 70)) < 6);
+    }
+    const grid = v.scan(image, corners, n);
+    grid.forEach((cell, i) => {
+      const expected = types[((i % n) + Math.floor(i / n)) % types.length];
+      assert.equal(
+        cell.type,
+        expected,
+        `${n}×${n} on ${table}, square ${i} expected ${expected} got ${cell.type}`,
+      );
+    });
+  }
+}
+console.log('Textured table boundaries and neutral terrain checks passed');
+
+// Neutral padding in the preview must never cast terrain votes. The first
+// column is wheat, so this also exercises the warm color correction.
+for (const width of [550, 540]) {
+  const image = { width, height: 700, data: new Uint8ClampedArray(width * 700 * 4) };
+  const colors = [
+    [220, 139, 3],
+    [50, 50, 65],
+    [35, 126, 95],
+    [24, 103, 190],
+    [150, 175, 32],
+  ];
+  for (let y = 0; y < 700; y++)
+    for (let x = 0; x < width; x++) {
+      const tile = Math.floor((x - 100) / 100);
+      const rgb = tile < 0 || y < 100 || y >= 600 ? [190, 140, 100] : colors[tile];
+      image.data.set(rgb, 4 * (y * width + x));
+    }
+  const [board] = v.locate(image, 5);
+  const cells = v.scan(image, board.corners, 5);
+  for (let i = 0; i < 25; i += 5) {
+    assert.equal(cells[i + 1].type, 'mine');
+    assert.equal(cells[i + 4].type, 'grass');
+    assert.match(cells[i + 4].note, /outside photo/);
+  }
+}
+console.log('Partially visible terrain checks passed');

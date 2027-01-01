@@ -42,6 +42,17 @@ const Vision = (() => {
     if (consistent.length < samples.length * 0.6) return null;
     return { r, rg, rb };
   }
+  // A shadow can darken the wood. A darker patch with more blue
+  // than the table is more likely to be a brown tile.
+  function woodPixel(r, g, b, cast) {
+    return (
+      cast &&
+      r > cast.r - 42 &&
+      Math.abs(r - g - cast.rg) < 23 &&
+      Math.abs(r - b - cast.rb) < 36 &&
+      !(r < cast.r - 25 && b > cast.r - cast.rb)
+    );
+  }
   // A robust envelope of colorful, textured patches rejects the surrounding
   // tabletop. Fit each edge separately so a missing corner needn't be filled.
   function locate({ data, width: w, height: h }, n = 5, resolution = 240) {
@@ -74,14 +85,9 @@ const Vision = (() => {
               v = (r + 2 * g + b) / 4;
             sum += v;
             sq += v * v;
+            if (woodPixel(r, g, b, cast)) continue;
             if (
-              cast &&
-              r > cast.r - 42 &&
-              Math.abs(r - g - cast.rg) < 23 &&
-              Math.abs(r - b - cast.rb) < 36
-            )
-              continue;
-            if (
+              (cast && r < cast.r - 25 && r > g && g > b) ||
               ((g > r + 6 || b > r + 10 || r - b > 0.49 * r || r > g * 1.6) &&
                 Math.max(r, g, b) > 60) ||
               (v < 102 && (darkBorder < 60 || v > 65))
@@ -248,7 +254,7 @@ const Vision = (() => {
       )
         continue;
       boards.push({
-        corners: refine(corners, { data, width: w, height: h }),
+        corners,
         quality: fitQuality,
         area: points.length,
       });
@@ -260,7 +266,12 @@ const Vision = (() => {
       const fine = locate({ data, width: w, height: h }, n, 310);
       if (fine.length === out.length) return fine;
     }
-    for (const board of out) recoverEdge(board.corners, { data, width: w, height: h }, n);
+    const img = { data, width: w, height: h };
+    for (const board of out) {
+      const outline = board.corners;
+      board.corners = refine(outline, img, cast);
+      recoverEdge(board.corners, outline, img, n);
+    }
     return out;
   }
   function nearFrame(a, b, width, height, margin) {
@@ -272,7 +283,7 @@ const Vision = (() => {
   }
   // Refine each line on the original raster. Favor long changes from
   // background to saturated terrain over shadows and small objects.
-  function refine(corners, { data, width: w, height: h }) {
+  function refine(corners, { data, width: w, height: h }, cast) {
     const lines = corners.map(([x, y], i) => {
       let [endX, endY] = corners[(i + 1) % 4],
         dx = endX - x,
@@ -280,9 +291,6 @@ const Vision = (() => {
         D = Math.hypot(dx, dy),
         nx = -dy / D,
         ny = dx / D;
-      // At a clipped edge there is no background transition. A search
-      // here would snap inward to the first strong seam instead.
-      if (nearFrame([x, y], [endX, endY], w, h, 0.015 * Math.min(w, h))) return [x, y, dx, dy];
       let best = -Infinity,
         adj = [0, 0];
       let step = Math.max(1, D / 320),
@@ -292,6 +300,7 @@ const Vision = (() => {
         const r = data[k],
           g = data[k + 1],
           b = data[k + 2];
+        if (woodPixel(r, g, b, cast)) return 0;
         return g > r + 6 || b > r + 12 || r - b > 0.5 * r || Math.max(r, g, b) < 120 ? 1 : 0;
       };
       for (let a = -span; a <= span; a++)
@@ -337,12 +346,13 @@ const Vision = (() => {
 
   // If a board runs off the image, its apparent edge may be the frame.
   // Search for the missing edge using the visible interior tile seams.
-  function recoverEdge(corners, { data, width, height }, n) {
+  function recoverEdge(corners, outline, { data, width, height }, n) {
     const at = (x, y) => {
       x = Math.round(x);
       y = Math.round(y);
       return x < 0 || x >= width || y < 0 || y >= height ? -1 : (y * width + x) * 4;
     };
+    const samples = 79;
     function contrast(points) {
       const map = project(points);
       let score = 0;
@@ -352,9 +362,9 @@ const Vision = (() => {
         const dx = a - x,
           dy = b - y,
           step = 0.03 / n;
-        for (let j = 1; j < 80; j++) {
-          const u = x + (dx * j) / 80,
-            v = y + (dy * j) / 80;
+        for (let j = 1; j <= samples; j++) {
+          const u = x + (dx * j) / (samples + 1),
+            v = y + (dy * j) / (samples + 1);
           const k = at(u - dy * step, v + dx * step),
             l = at(u + dy * step, v - dx * step);
           if (k < 0 || l < 0) continue;
@@ -372,14 +382,18 @@ const Vision = (() => {
       const [a, b, c, d] = corners.map((_, j) => corners[(i + j) % 4]);
       // Rotate the corner order so the suspect edge is always on the right.
       const margin = 0.075 * Math.min(width, height);
-      if (!nearFrame(b, c, width, height, margin)) continue;
+      // Always compare against the inward fit. A textured tabletop can
+      // reach the frame even though the board lies entirely inside it.
+      const start = outline[(i + 1) % 4],
+        end = outline[(i + 2) % 4];
+      if (!nearFrame(start, end, width, height, margin)) continue;
       const move = ([x, y], [u, v], amount) => [x + (x - u) * amount, y + (y - v) * amount];
       // Only replace the measured edge for a substantial gain across seams.
-      let best = contrast([a, b, c, d]) * 1.25;
+      let best = Math.max(contrast([a, b, c, d]) * 1.25, 35 * samples * (n - 1));
       for (let j = -16; j <= 18; j++)
         for (let k = -16; k <= 18; k++) {
-          const p = move(b, a, j / 100),
-            q = move(c, d, k / 100);
+          const p = move(start, a, j / 100),
+            q = move(end, d, k / 100);
           const value = contrast([a, p, q, d]);
           if (value > best) {
             best = value;
@@ -400,6 +414,8 @@ const Vision = (() => {
         // Don't stretch the last visible pixel into the missing area.
         if (a < 0 || b < 0 || a >= w || b >= h) {
           p.fill(128, k, k + 3);
+          p.missing ??= new Uint8Array(S * S);
+          p.missing[k / 3] = 1;
           k += 3;
           continue;
         }
@@ -416,12 +432,15 @@ const Vision = (() => {
     const green = cast ? cast.rg - 25 : 0,
       blue = cast ? 0.78 * (cast.rb - 50) : 0;
     const votes = { water: 0, forest: 0, field: 0, grass: 0, mine: 0, swamp: 0, empty: 0 };
-    let dark = 0,
+    let area = 0,
+      dark = 0,
       warm = 0,
       white = 0,
       pink = 0;
     for (let j = 10; j < S - 10; j += 2)
       for (let i = 10; i < S - 10; i += 2) {
+        if (p.missing?.[j * S + i]) continue;
+        area++;
         let k = (j * S + i) * 3,
           r = p[k],
           g = Math.min(255, p[k + 1] + green),
@@ -449,7 +468,7 @@ const Vision = (() => {
         else if (r > g && g > b && r < 196 && ch / v < 0.5) votes.swamp++;
         if (r > g * 1.38 && g > 50) warm++;
       }
-    const area = ((S - 20) / 2) ** 2;
+    if (!area) return { type: 'empty', conf: 0, stats: votes };
     if (votes.forest > 0.29 * area) votes.forest *= 1.35;
     if (white > 0.13 * area && votes.field > 0.14 * area && votes.grass < 0.12 * area)
       votes.field += white;
@@ -595,8 +614,10 @@ const Vision = (() => {
   const maxCrowns = { forest: 1, field: 1, water: 1, grass: 2, swamp: 2, mine: 3, empty: 0 };
 
   function readCell(p, cast) {
-    const { type, conf, stats } = terrain(p, cast);
-    const raw = cast ? terrain(p).stats : stats;
+    const original = terrain(p);
+    const raw = original.stats;
+    // Preserve clearly recognizable dark blue-gray mines.
+    const { type, conf, stats } = cast && raw.mine < 60 ? terrain(p, cast) : original;
     const peaks = findCrowns(p);
     const found = [];
     for (const v of peaks) {
@@ -625,7 +646,9 @@ const Vision = (() => {
       // reach mid-edge, but the row still runs along the border.
       const dx = Math.min(v.x, S - v.x),
         dy = Math.min(v.y, S - v.y);
-      if (Math.min(dx, dy) > 34 || (maxCrowns[type] === 1 && Math.max(dx, dy) > 36)) continue;
+      if (Math.min(dx, dy) > 34) continue;
+      if (maxCrowns[type] === 1 && (Math.max(dx, dy) > 36 || (dx + dy > 60 && v.score < 0.65)))
+        continue;
       if (Math.max(dx, dy) > 37 && !beside && v.score < 0.62 && white < 15) continue;
       if (
         (cast && v.score > 0.51 && gold > 180 && red > 180 && dx < 30 && dy < 30) ||
@@ -653,7 +676,10 @@ const Vision = (() => {
         brightEmblem(p)) ||
       raw.pink > 24 ||
       (raw.pink > 14 && raw.mine > 18) ||
-      (raw.water > 20 && raw.water < 55 && raw.empty > 20 && raw.white > 15) ||
+      (raw.water > 20 &&
+        Math.max(raw.water, stats.water) < 55 &&
+        raw.empty > 20 &&
+        raw.white > 15) ||
       (raw.mine > 26 && (raw.water > 12 || (raw.forest > 9 && raw.dark > 65))) ||
       (raw.field > 17 &&
         raw.swamp > 20 &&
@@ -760,7 +786,19 @@ const Vision = (() => {
     const tiles = Array.from({ length: n * n }, (_, i) =>
       tile(img, map, i % n, Math.floor(i / n), n),
     );
-    const cast = woodCast(img);
+    // Require evidence of warm light on the tiles as well as the table.
+    // Look for suppressed blue in at least a quarter of a tile's samples.
+    const wood = woodCast(img);
+    const cast =
+      wood &&
+      tiles.some((pixels) => {
+        let warm = 0;
+        for (let k = 0; k < pixels.length; k += 12)
+          if (pixels[k] > 110 && pixels[k + 1] > 65 && pixels[k + 2] < 12) warm++;
+        return warm > pixels.length / 12 / 4;
+      })
+        ? wood
+        : null;
     const cells = tiles.map((p) => readCell(p, cast));
     // Require evidence across squares so a reflection on one tile can't
     // switch the entire board to the older color palette.

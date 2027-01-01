@@ -113,6 +113,30 @@ console.log('Irregular boards and 7x7 image scan passed');
     [14, 17],
   );
 
+  const original = img.data.slice();
+  // A pale meadow center lacks the castle's dark inset. A narrow strip
+  // of glare on the yellow castle should not eliminate the real candidate.
+  paint(4 * side, side, side, side, [140, 170, 43]);
+  paint(4 * side + 39, side + 39, 34, 34, [225, 235, 170]);
+  assert.equal(v.scan(img, bounds)[6].type, 'castle');
+  paint(2 * side + 12, 2 * side, 12, side, [245, 245, 245]);
+  const glare = v.scan(img, bounds);
+  assert.equal(glare[6].type, 'castle');
+  assert.equal(glare[3].type, 'grass');
+  img.data.set(original);
+
+  // Glare on wheat can be brighter than the castle emblem. Vary overall
+  // exposure too, so a well-lit inset doesn't disqualify the real castle.
+  paint(4 * side, side, side, side, [184, 119, 20]);
+  paint(4 * side + 38, side + 38, 36, 36, [240, 240, 230]);
+  assert.equal(v.scan(img, bounds)[6].type, 'castle');
+  img.data.set(original);
+  for (const exposure of [1.27, 1.35]) {
+    img.data.set(original.map((value) => value * exposure));
+    assert.equal(v.scan(img, bounds)[6].type, 'castle');
+  }
+  img.data.set(original);
+
   function band(x, y) {
     const white = [240, 240, 240];
     paint(x - 10, y - 9, 21, 8, [230, 189, 35]);
@@ -141,3 +165,175 @@ console.log('Irregular boards and 7x7 image scan passed');
   assert.equal(rotated[15].crowns, 3);
   console.log('Off-center castle, tabletop gaps and classic crown checks passed');
 }
+
+// Warm light makes a wooden table as saturated as wheat. The right edge
+// is cut off partway through a column, leaving only internal seams to fit.
+for (const n of [5, 7]) {
+  const side = 100,
+    left = 100,
+    top = 140;
+  const width = left + n * side - 44,
+    height = 2 * top + n * side;
+  const image = { width, height, data: new Uint8ClampedArray(width * height * 4) };
+  const terrain = [
+    ['field', [220, 139, 3]],
+    ['mine', [60, 35, 19]],
+    ['grass', [178, 160, 4]],
+    ['forest', [94, 104, 51]],
+    ['water', [65, 114, 172]],
+    ['swamp', [156, 105, 42]],
+  ];
+  const expected = (i, j) =>
+    i === 1 && j === 1 ? ['castle', [216, 56, 132]] : terrain[(i + j) % terrain.length];
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = Math.floor((x - left) / side),
+        j = Math.floor((y - top) / side);
+      const rgb = i < 0 || j < 0 || j >= n ? [216, 152, 81] : expected(i, j)[1];
+      image.data.set(rgb, 4 * (y * width + x));
+    }
+  const boards = v.locate(image, n);
+  assert.equal(boards.length, 1);
+  const { corners } = boards[0];
+  for (const i of [1, 2]) assert.ok(Math.abs(corners[i][0] - (left + side * n)) < 8);
+  const cells = v.scan(image, corners, n);
+  cells.forEach((cell, index) => {
+    const x = index % n,
+      y = Math.floor(index / n);
+    assert.equal(cell.type, expected(x, y)[0]);
+    assert.equal(cell.crowns, 0);
+    if (x === n - 1) assert.match(cell.note, /outside photo/);
+  });
+}
+console.log('Warm tabletop, shadowed terrain and clipped grid checks passed');
+
+// Glare on a lake must not compete with a green castle. In the cropped
+// column only a field with evidence of a mill merits an estimated crown.
+{
+  const width = 450,
+    height = 500;
+  const image = { width, height, data: new Uint8ClampedArray(width * height * 4) };
+  function block(x, y, w, h, rgb) {
+    for (let j = y; j < y + h; j++)
+      for (let i = x; i < x + w; i++) image.data.set(rgb, 4 * (j * width + i));
+  }
+  block(0, 0, width, height, [24, 103, 190]);
+  block(22, 22, 43, 43, [240, 240, 240]);
+  block(200, 200, 100, 100, [40, 79, 43]);
+  block(237, 237, 26, 26, [155, 189, 100]);
+  block(400, 0, 50, 200, [209, 154, 15]);
+  block(410, 130, 35, 40, [70, 25, 40]);
+  const cells = v.scan(image, [
+    [0, 0],
+    [500, 0],
+    [500, 500],
+    [0, 500],
+  ]);
+  assert.equal(cells[0].type, 'water');
+  assert.equal(cells[12].type, 'castle');
+  assert.equal(cells[4].crowns, 0);
+  assert.equal(cells[9].crowns, 1);
+  assert.match(cells[9].note, /estimated crown/);
+}
+console.log('Lake glare, green castle and cropped mill checks passed');
+
+// A textured table can reach the frame on all sides. Fit the interior
+// before attempting to extend any edge. Only the table changes here.
+for (const n of [5, 7]) {
+  const width = n * 100 + 140;
+  const image = { width, height: width, data: new Uint8ClampedArray(width * width * 4) };
+  const colors = [
+    [209, 155, 12],
+    [50, 50, 65],
+    [160, 180, 35],
+    [35, 126, 95],
+    [24, 103, 190],
+    [153, 115, 96],
+  ];
+  const types = ['field', 'mine', 'grass', 'forest', 'water', 'swamp'];
+  for (const [table, noise] of [
+    [[120, 120, 125], 20],
+    [[190, 140, 100], 20],
+    [[216, 152, 81], 10],
+    [[190, 120, 85], 0],
+  ]) {
+    let seed = 13;
+    for (let y = 0; y < width; y++)
+      for (let x = 0; x < width; x++) {
+        const i = Math.floor((x - 70) / 100),
+          j = Math.floor((y - 70) / 100);
+        seed = (1664525 * seed + 1013904223) >>> 0;
+        const offset = noise * ((2 * seed) / 2 ** 32 - 1);
+        const rgb =
+          i < 0 || j < 0 || i >= n || j >= n
+            ? table.map((c) => c + offset)
+            : colors[(i + j) % colors.length];
+        image.data.set(rgb, 4 * (y * width + x));
+      }
+    // One saturated wheat square alone must not trigger a correction.
+    for (let y = 70; y < 170; y++)
+      for (let x = 70; x < 170; x++) image.data.set([220, 139, 3], 4 * (y * width + x));
+    const boards = v.locate(image, n);
+    assert.equal(boards.length, 1);
+    const { corners } = boards[0];
+    for (const [i, [x, y]] of corners.entries()) {
+      assert.ok(Math.abs(x - (i === 1 || i === 2 ? width - 70 : 70)) < 6);
+      assert.ok(Math.abs(y - (i >= 2 ? width - 70 : 70)) < 6);
+    }
+    function verifyTerrain() {
+      const grid = v.scan(image, corners, n);
+      grid.forEach((cell, i) => {
+        const expected = types[((i % n) + Math.floor(i / n)) % types.length];
+        assert.equal(
+          cell.type,
+          expected,
+          `${n}×${n} on ${table}, square ${i} expected ${expected} got ${cell.type}`,
+        );
+      });
+    }
+    verifyTerrain();
+    if (n !== 5 || table[0] !== 216) continue;
+    // Even a board with several saturated fields does not necessarily
+    // need correction. Mix gray rock into mines to test split votes.
+    for (const blue of [11, 8, 3]) {
+      for (let y = 0; y < 500; y++)
+        for (let x = 0; x < 500; x++) {
+          const type = types[(Math.floor(x / 100) + Math.floor(y / 100)) % types.length];
+          const k = 4 * ((y + 70) * width + x + 70);
+          if (type === 'field') image.data[k + 2] = blue;
+          if (type === 'mine' && (Math.floor(x / 4) + Math.floor(y / 4)) % 2)
+            image.data.set([120, 118, 120], k);
+        }
+      verifyTerrain();
+    }
+  }
+}
+console.log('Textured table boundaries and neutral terrain checks passed');
+
+// Neutral padding must never cast terrain votes. Use warm wheat and
+// shadowed forest so the scanner applies the color correction.
+for (const width of [550, 540]) {
+  const image = { width, height: 700, data: new Uint8ClampedArray(width * 700 * 4) };
+  const colors = [
+    [220, 139, 3],
+    [50, 50, 65],
+    [74, 88, 52],
+    [24, 103, 190],
+    [150, 175, 32],
+  ];
+  for (let y = 0; y < 700; y++)
+    for (let x = 0; x < width; x++) {
+      const tile = Math.floor((x - 100) / 100);
+      const rgb = tile < 0 || y < 100 || y >= 600 ? [190, 140, 100] : colors[tile];
+      image.data.set(rgb, 4 * (y * width + x));
+    }
+  const [board] = v.locate(image, 5);
+  const cells = v.scan(image, board.corners, 5);
+  for (let i = 0; i < 25; i += 5) {
+    assert.equal(cells[i + 1].type, 'mine');
+    assert.equal(cells[i + 2].type, 'forest');
+    assert.equal(cells[i + 4].type, 'grass');
+    assert.match(cells[i + 4].note, /outside photo/);
+  }
+}
+console.log('Partially visible terrain checks passed');

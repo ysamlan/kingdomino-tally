@@ -18,13 +18,38 @@ const Vision = (() => {
       (a[1] * (1 - u - v) + b[1] * (1 + g) * u + d[1] * (1 + h) * v) / (1 + g * u + h * v),
     ];
   }
+  // Warm wood can be as saturated as a field. Estimate its brightness and
+  // channel differences only when it dominates the outer 6% of the photo.
+  function woodCast({ data, width: w, height: h }) {
+    const samples = [];
+    const step = Math.max(1, Math.floor(Math.min(w, h) / 80));
+    for (let y = 0; y < h; y += step)
+      for (let x = 0; x < w; x += step) {
+        if (Math.min(x / w, y / h, 1 - x / w, 1 - y / h) > 0.06) continue;
+        const k = 4 * (y * w + x),
+          r = data[k],
+          g = data[k + 1],
+          b = data[k + 2];
+        if (r > 130 && r > g && g > b) samples.push([r, r - g, r - b]);
+      }
+    if (samples.length < (0.1 * w * h) / (step * step)) return null;
+    const [r, rg, rb] = [0, 1, 2].map((i) => mid(samples.map((p) => p[i])));
+    if (rb < 70 || rb > 165 || rg < 25 || rg > 85 || rb - rg < 25) return null;
+    // Reject busy borders and boards that fill the photograph.
+    const consistent = samples.filter(
+      ([v, g, b]) => Math.abs(v - r) < 45 && Math.abs(g - rg) < 23 && Math.abs(b - rb) < 36,
+    );
+    if (consistent.length < samples.length * 0.6) return null;
+    return { r, rg, rb };
+  }
   // A robust envelope of colorful, textured patches rejects the surrounding
   // tabletop. Fit each edge separately so a missing corner needn't be filled.
-  function locate({ data, width: w, height: h }, resolution = 240) {
+  function locate({ data, width: w, height: h }, n = 5, resolution = 240) {
     const z = Math.max(2, Math.round(Math.max(w, h) / resolution)),
       W = Math.floor(w / z),
       H = Math.floor(h / z),
       size = W * H;
+    const cast = woodCast({ data, width: w, height: h });
     // A nearly black tabletop otherwise joins all the dark tiles in one blob.
     let darkBorder = 0;
     for (let i = 0; i < 20; i++) {
@@ -49,6 +74,13 @@ const Vision = (() => {
               v = (r + 2 * g + b) / 4;
             sum += v;
             sq += v * v;
+            if (
+              cast &&
+              r > cast.r - 42 &&
+              Math.abs(r - g - cast.rg) < 23 &&
+              Math.abs(r - b - cast.rb) < 36
+            )
+              continue;
             if (
               ((g > r + 6 || b > r + 10 || r - b > 0.49 * r || r > g * 1.6) &&
                 Math.max(r, g, b) > 60) ||
@@ -225,10 +257,18 @@ const Vision = (() => {
     // On a crowded table reuse a finer segmentation so neighboring objects
     // have less influence on short edges.
     if (resolution === 240 && out.length >= 3) {
-      const fine = locate({ data, width: w, height: h }, 310);
+      const fine = locate({ data, width: w, height: h }, n, 310);
       if (fine.length === out.length) return fine;
     }
+    for (const board of out) recoverEdge(board.corners, { data, width: w, height: h }, n);
     return out;
+  }
+  function nearFrame(a, b, width, height, margin) {
+    return [0, 1].some(
+      (axis) =>
+        Math.max(a[axis], b[axis]) < margin ||
+        Math.min(a[axis], b[axis]) > (axis ? height : width) - margin,
+    );
   }
   // Refine each line on the original raster. Favor long changes from
   // background to saturated terrain over shadows and small objects.
@@ -240,6 +280,9 @@ const Vision = (() => {
         D = Math.hypot(dx, dy),
         nx = -dy / D,
         ny = dx / D;
+      // At a clipped edge there is no background transition. A search
+      // here would snap inward to the first strong seam instead.
+      if (nearFrame([x, y], [endX, endY], w, h, 0.015 * Math.min(w, h))) return [x, y, dx, dy];
       let best = -Infinity,
         adj = [0, 0];
       let step = Math.max(1, D / 320),
@@ -292,6 +335,61 @@ const Vision = (() => {
     });
   }
 
+  // If a board runs off the image, its apparent edge may be the frame.
+  // Search for the missing edge using the visible interior tile seams.
+  function recoverEdge(corners, { data, width, height }, n) {
+    const at = (x, y) => {
+      x = Math.round(x);
+      y = Math.round(y);
+      return x < 0 || x >= width || y < 0 || y >= height ? -1 : (y * width + x) * 4;
+    };
+    function contrast(points) {
+      const map = project(points);
+      let score = 0;
+      for (let i = 1; i < n; i++) {
+        const [x, y] = map(i / n, 0),
+          [a, b] = map(i / n, 1);
+        const dx = a - x,
+          dy = b - y,
+          step = 0.03 / n;
+        for (let j = 1; j < 80; j++) {
+          const u = x + (dx * j) / 80,
+            v = y + (dy * j) / 80;
+          const k = at(u - dy * step, v + dx * step),
+            l = at(u + dy * step, v - dx * step);
+          if (k < 0 || l < 0) continue;
+          score += Math.min(
+            180,
+            Math.abs(data[k] - data[l]) +
+              Math.abs(data[k + 1] - data[l + 1]) +
+              Math.abs(data[k + 2] - data[l + 2]),
+          );
+        }
+      }
+      return score;
+    }
+    for (let i = 0; i < 4; i++) {
+      const [a, b, c, d] = corners.map((_, j) => corners[(i + j) % 4]);
+      // Rotate the corner order so the suspect edge is always on the right.
+      const margin = 0.075 * Math.min(width, height);
+      if (!nearFrame(b, c, width, height, margin)) continue;
+      const move = ([x, y], [u, v], amount) => [x + (x - u) * amount, y + (y - v) * amount];
+      // Only replace the measured edge for a substantial gain across seams.
+      let best = contrast([a, b, c, d]) * 1.25;
+      for (let j = -16; j <= 18; j++)
+        for (let k = -16; k <= 18; k++) {
+          const p = move(b, a, j / 100),
+            q = move(c, d, k / 100);
+          const value = contrast([a, p, q, d]);
+          if (value > best) {
+            best = value;
+            corners[(i + 1) % 4] = p;
+            corners[(i + 2) % 4] = q;
+          }
+        }
+    }
+  }
+
   const S = 112;
   function tile(img, map, x, y, n) {
     const p = new Uint8ClampedArray(S * S * 3),
@@ -299,6 +397,12 @@ const Vision = (() => {
     for (let j = 0, k = 0; j < S; j++)
       for (let i = 0; i < S; i++) {
         let [a, b] = map((x + (i + 0.5) / S) / n, (y + (j + 0.5) / S) / n);
+        // Don't stretch the last visible pixel into the missing area.
+        if (a < 0 || b < 0 || a >= w || b >= h) {
+          p.fill(128, k, k + 3);
+          k += 3;
+          continue;
+        }
         let l = (clamp(Math.round(b), 0, h - 1) * w + clamp(Math.round(a), 0, w - 1)) * 4;
         p[k++] = data[l];
         p[k++] = data[l + 1];
@@ -306,7 +410,11 @@ const Vision = (() => {
       }
     return p;
   }
-  function terrain(p) {
+  function terrain(p, cast) {
+    // Restore the usual light wood balance for terrain votes only. Keep
+    // the original pixels for template matching, castle colors and glare.
+    const green = cast ? cast.rg - 25 : 0,
+      blue = cast ? 0.78 * (cast.rb - 50) : 0;
     const votes = { water: 0, forest: 0, field: 0, grass: 0, mine: 0, swamp: 0, empty: 0 };
     let dark = 0,
       warm = 0,
@@ -316,8 +424,8 @@ const Vision = (() => {
       for (let i = 10; i < S - 10; i += 2) {
         let k = (j * S + i) * 3,
           r = p[k],
-          g = p[k + 1],
-          b = p[k + 2],
+          g = Math.min(255, p[k + 1] + green),
+          b = Math.min(255, p[k + 2] + blue),
           v = Math.max(r, g, b),
           lo = Math.min(r, g, b),
           ch = v - lo;
@@ -327,7 +435,11 @@ const Vision = (() => {
         if (v < 92) dark++;
         if (lo > 185) white++;
         if (hue > 300 && hue < 352 && ch > 55) pink++;
-        if (v < 110 && b >= g - 4 && r < b + 20) votes.mine++;
+        // Very little blue survives in shadowed wheat. Adding the full
+        // correction can otherwise turn these pixels into brown swamp.
+        if (cast && r > 75 && p[k + 1] > 0.45 * r && p[k + 2] < 0.12 * r && r - p[k + 1] > r * 0.21)
+          votes.field++;
+        else if (v < 110 && b >= g - 4 && r < b + 20 && (!cast || p[k + 1] < r + 5)) votes.mine++;
         else if (ch / v > 0.48 && hue >= 190 && hue < 241 && b > 122) votes.water++;
         else if (hue >= 117 && hue < 192 && ch > 19) votes.forest++;
         else if (hue > 56 && hue < 117 && ch > 40 && v > 105) votes.grass++;
@@ -482,8 +594,9 @@ const Vision = (() => {
   // leaving the scorer and manual corrections independent of the inventory.
   const maxCrowns = { forest: 1, field: 1, water: 1, grass: 2, swamp: 2, mine: 3, empty: 0 };
 
-  function readCell(p) {
-    const { type, conf, stats } = terrain(p);
+  function readCell(p, cast) {
+    const { type, conf, stats } = terrain(p, cast);
+    const raw = cast ? terrain(p).stats : stats;
     const peaks = findCrowns(p);
     const found = [];
     for (const v of peaks) {
@@ -508,45 +621,46 @@ const Vision = (() => {
           Math.abs(v.r % 2 ? o.x - v.x : o.y - v.y) < 6 &&
           Math.hypot(o.x - v.x, o.y - v.y) < 33,
       );
+      // A single crown is printed at a corner. A second or third may
+      // reach mid-edge, but the row still runs along the border.
+      const dx = Math.min(v.x, S - v.x),
+        dy = Math.min(v.y, S - v.y);
+      if (Math.min(dx, dy) > 34 || (maxCrowns[type] === 1 && Math.max(dx, dy) > 36)) continue;
+      if (Math.max(dx, dy) > 37 && !beside && v.score < 0.62 && white < 15) continue;
       if (
-        (Math.min(v.x, S - v.x) > 37 && !beside && v.score < 0.62 && white < 15) ||
-        (Math.min(v.y, S - v.y) > 37 && !beside && v.score < 0.62 && white < 15)
-      )
-        continue;
-      if (
+        (cast && v.score > 0.51 && gold > 180 && red > 180 && dx < 30 && dy < 30) ||
         (v.score > 0.565 && (gold > 8 || white >= 3)) ||
         (v.score > 0.46 &&
-          (white > 22 ||
-            (gold > 70 &&
-              gold < 340 &&
-              red > 100 &&
-              Math.min(v.x, S - v.x) < 30 &&
-              Math.min(v.y, S - v.y) < 32)) &&
+          (white > 22 || (gold > 70 && gold < 340 && red > 100 && dx < 30 && dy < 32)) &&
           red >= 22) ||
         (beside && v.score > 0.37 && white > 75 && red >= 9)
       )
         found.push(v);
     }
     let crowns = Math.min(found.length, maxCrowns[type]);
-    let note = conf < 0.29 ? 'Check terrain' : '';
+    let note = conf < (cast ? 0.36 : 0.29) ? 'Check terrain' : '';
     if (found.length > crowns || found.some((v) => v.score < 0.54)) note = 'Check crowns';
-    if (stats.white >= 10) note = 'Glare';
+    if (raw.white >= 10) note = 'Glare';
     // A wheat mill has one crown. If the emblem is lost to a reflection,
     // estimate from the dark building on the yellow field and request review.
-    if (type === 'field' && !crowns && stats.white > 10 && stats.dark >= 6 && stats.swamp > 14) {
+    if (type === 'field' && !crowns && raw.white > 10 && stats.dark >= 6 && stats.swamp > 14) {
       crowns = 1;
       note = 'Possible mill under glare';
     }
     const castle =
-      (stats.field > 20 && stats.warm > 15 && brightEmblem(p)) ||
-      stats.pink > 24 ||
-      (stats.water > 20 && stats.empty > 20 && stats.white > 15) ||
-      (stats.mine > 26 && (stats.water > 12 || (stats.forest > 9 && stats.dark > 65))) ||
-      (stats.field > 17 &&
-        stats.swamp > 20 &&
-        stats.warm > 10 &&
-        stats.dark < 4 &&
-        stats.white < 10);
+      (((raw.field > 20 && raw.warm > 15) || raw.forest + raw.grass > 30) &&
+        raw.white < 8 &&
+        brightEmblem(p)) ||
+      raw.pink > 24 ||
+      (raw.pink > 14 && raw.mine > 18) ||
+      (raw.water > 20 && raw.water < 55 && raw.empty > 20 && raw.white > 15) ||
+      (raw.mine > 26 && (raw.water > 12 || (raw.forest > 9 && raw.dark > 65))) ||
+      (raw.field > 17 &&
+        raw.swamp > 20 &&
+        raw.warm > 10 &&
+        raw.dark < 4 &&
+        raw.white < 10 &&
+        !cast);
     return {
       type,
       crowns,
@@ -558,7 +672,7 @@ const Vision = (() => {
     };
   }
 
-  // Yellow starting squares have a bright central emblem on a dark inset.
+  // Yellow and green starting squares have a bright central emblem on a dark inset.
   function brightEmblem(p) {
     function green(x, y) {
       let total = 0;
@@ -623,12 +737,31 @@ const Vision = (() => {
     if (crowns) cell.note = 'Check crowns';
   }
 
+  // A cropped mill can lose its entire crown. Require a patch of dark
+  // burgundy roof on wheat and ask the player to confirm the estimate.
+  function checkCrop(cell, pixels) {
+    cell.note = 'Partly outside photo';
+    if (cell.type !== 'field' || cell.crowns || cell.stats.dark <= 7) return;
+    let roof = 0;
+    for (let k = 0; k < pixels.length; k += 3) {
+      const r = pixels[k],
+        g = pixels[k + 1],
+        b = pixels[k + 2];
+      if (g < 55 && b > g && r > 40 && r > 1.4 * g) roof++;
+    }
+    if (roof > S * S * 0.025) {
+      cell.crowns = 1;
+      cell.note = 'Cropped mill · confirm estimated crown';
+    }
+  }
+
   function scan(img, corners, n = 5) {
     const map = project(corners);
     const tiles = Array.from({ length: n * n }, (_, i) =>
       tile(img, map, i % n, Math.floor(i / n), n),
     );
-    const cells = tiles.map(readCell);
+    const cast = woodCast(img);
+    const cells = tiles.map((p) => readCell(p, cast));
     // Require evidence across squares so a reflection on one tile can't
     // switch the entire board to the older color palette.
     if (!cells.some((cell) => cell.hasRedCrown)) {
@@ -646,6 +779,20 @@ const Vision = (() => {
     const anchors = cells.map((c, i) => (c.castle ? i : -1)).filter((i) => i >= 0);
     if (anchors.length === 1) cells[anchors[0]] = { type: 'castle', crowns: 0, note: '' };
     else cells[center].note = 'Set the castle location';
+    const outside = ([u, v]) => u < -1 || v < -1 || u > img.width || v > img.height;
+    if (corners.some(outside)) {
+      cells.forEach((cell, i) => {
+        const x = i % n,
+          y = Math.floor(i / n);
+        const clipped = [
+          [x, y],
+          [x + 1, y],
+          [x, y + 1],
+          [x + 1, y + 1],
+        ].some(([a, b]) => outside(map(a / n, b / n)));
+        if (clipped) checkCrop(cell, tiles[i]);
+      });
+    }
     return cells.map(({ type, crowns, note }) => ({ type, crowns, note }));
   }
   return { locate, scan, project, tile };

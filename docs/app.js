@@ -245,10 +245,17 @@ function photoBoard(pic, n, areas, chosen) {
     ys = pic.corners.map(([, y]) => y);
   const span = (values) => Math.max(...values) - Math.min(...values);
   const size = 1.12 * Math.max(span(xs), span(ys));
-  const w = Math.min(width, size),
-    h = Math.min(height, size);
+  // Leave room for estimated corners when a board runs off the photo.
+  const w = Math.max(span(xs), Math.min(width, size)),
+    h = Math.max(span(ys), Math.min(height, size));
   const start = (values, limit, length) =>
-    Math.max(0, Math.min(limit - length, (Math.min(...values) + Math.max(...values) - length) / 2));
+    Math.max(
+      Math.min(0, ...values),
+      Math.min(
+        Math.max(limit, ...values) - length,
+        (Math.min(...values) + Math.max(...values) - length) / 2,
+      ),
+    );
   const x = start(xs, width, w),
     y = start(ys, height, h);
   const point = (i, dx, dy) => map(((i % n) + dx) / n, (Math.floor(i / n) + dy) / n);
@@ -272,11 +279,11 @@ function photoBoard(pic, n, areas, chosen) {
     const [u, v] = centers.reduce((best, p) => (distance(p) < distance(best) ? p : best));
     return `<button data-act="area/${i}" class="mapScore" aria-pressed="${a === chosen}"
       aria-label="${types[a.type][0]}, ${a.points} points"
-      style="left:${100 * (u - x) / w}%;top:${100 * (v - y) / h}%;--color:${types[a.type][1]}">${a.points}</button>`;
+      style="left:${(100 * (u - x)) / w}%;top:${(100 * (v - y)) / h}%;--color:${types[a.type][1]}">${a.points}</button>`;
   });
   return `<div class="photoBoard${chosen ? ' highlight' : ''}">
     <svg viewBox="${x} ${y} ${w} ${h}" role="img" aria-label="Board photo with territory scores">
-      <image width="${width}" height="${height}" href="${pic.url}"/>${shade}
+      <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#555"/><image width="${width}" height="${height}" href="${pic.url}"/>${shade}
     </svg>${markers.join('')}
   </div>`;
 }
@@ -296,6 +303,8 @@ function render() {
     multi = game.players.length > 1,
     leaders = winners(),
     flagged = p.cells.filter((t) => t.note);
+  // Surface uncertain crowns even when glare was detected on an earlier tile.
+  const review = flagged.find((t) => t.crowns) || flagged[0];
   const title = esc(nameOf(p, seat));
   const chosen = result.areas[focusArea];
   const showPhoto = !!pic?.showPhoto;
@@ -318,7 +327,7 @@ function render() {
  <div class="panelTitle"><button style="max-width:68%;padding:4px 0;overflow-wrap:anywhere" data-act="name"><h3>${title}</h3>${icon('edit', 17)}</button>${pic ? viewSwitch : undoButton}</div>
  ${showPhoto ? photoBoard(pic, p.n, result.areas, chosen) : editableGrid(p, chosen)}
  ${!p.cells.some((c) => c.type === 'castle') ? `<div class="warn">${showPhoto ? 'Switch to Grid, then tap' : 'Tap'} the starting square and choose Castle.</div>` : ''}
- ${flagged.length ? button('review', 'Check ' + flagged.length + ' marked square' + (flagged.length > 1 ? 's' : '') + ' · ' + flagged[0].note, '', 'warn') : ''}
+ ${review ? button('cell/' + p.cells.indexOf(review), 'Check ' + flagged.length + ' marked square' + (flagged.length > 1 ? 's' : '') + ' · ' + review.note, '', 'warn') : ''}
  <small class="boardHint">${hint}</small>
  ${pic ? `<div class="strip">${undoButton}${button('image', 'Full photo', 'photo')}${button('align', 'Adjust grid', 'crop')}</div>` : ''}
  <div class="between" style="margin-top:12px">${button('add', 'Add player', 'plus', 'btn')}<small>${failed ? 'Session only' : 'Autosaved'}</small></div>
@@ -508,11 +517,22 @@ function adjust(pic, replace) {
   bg.width = w;
   bg.height = h;
   bg.getContext('2d').putImageData(pic.img, 0, 0);
-  const scale = Math.min((modal.clientWidth - 46) / w, (innerHeight * 0.56) / h);
-  c.width = w;
-  c.height = h;
-  c.style.width = w * scale + 'px';
+  // Keep extrapolated handles reachable without changing image coordinates.
+  const padding = (axis, limit) => {
+    const extra = Math.max(...points.map((p) => Math.max(-p[axis], p[axis] - limit)));
+    return extra > 0 ? Math.ceil(extra + limit * 0.05) : 0;
+  };
+  const px = padding(0, w),
+    py = padding(1, h);
+  c.width = w + 2 * px;
+  c.height = h + 2 * py;
+  const scale = Math.min((modal.clientWidth - 46) / c.width, (innerHeight * 0.56) / c.height);
+  c.style.width = c.width * scale + 'px';
+  ctx.translate(px, py);
   function draw() {
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#555';
+    ctx.fillRect(-px, -py, c.width, c.height);
     ctx.drawImage(bg, 0, 0);
     const map = Vision.project(points);
     ctx.lineWidth = 1.7 / scale;
@@ -538,8 +558,8 @@ function adjust(pic, replace) {
   const pos = (e) => {
     const b = c.getBoundingClientRect();
     return [
-      Math.max(0, Math.min(w, ((e.clientX - b.left) * w) / b.width)),
-      Math.max(0, Math.min(h, ((e.clientY - b.top) * h) / b.height)),
+      Math.max(0, Math.min(c.width, ((e.clientX - b.left) * c.width) / b.width)) - px,
+      Math.max(0, Math.min(c.height, ((e.clientY - b.top) * c.height) / b.height)) - py,
     ];
   };
   let drag = -1;
@@ -717,9 +737,6 @@ document.addEventListener('click', (e) => {
       if (a.classList.contains('mapScore')) {
         $(`.mapScore[data-act="area/${i}"]`).focus({ preventScroll: true });
       }
-      break;
-    case 'review':
-      edit(current().cells.findIndex((t) => t.note));
       break;
     case 'cell':
       edit(i);

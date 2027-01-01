@@ -141,3 +141,74 @@ console.log('Irregular boards and 7x7 image scan passed');
   assert.equal(rotated[15].crowns, 3);
   console.log('Off-center castle, tabletop gaps and classic crown checks passed');
 }
+
+// Warm light makes a wooden table as saturated as wheat. The right edge
+// is cut off partway through a column, leaving only internal seams to fit.
+for (const n of [5, 7]) {
+  const side = 100,
+    left = 100,
+    top = 140;
+  const width = left + n * side - 44,
+    height = 2 * top + n * side;
+  const image = { width, height, data: new Uint8ClampedArray(width * height * 4) };
+  const terrain = [
+    ['field', [220, 139, 3]],
+    ['mine', [60, 35, 19]],
+    ['grass', [178, 160, 4]],
+    ['forest', [94, 104, 51]],
+    ['water', [65, 114, 172]],
+    ['swamp', [156, 105, 42]],
+  ];
+  const expected = (i, j) =>
+    i === 1 && j === 1 ? ['castle', [216, 56, 132]] : terrain[(i + j) % terrain.length];
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = Math.floor((x - left) / side),
+        j = Math.floor((y - top) / side);
+      const rgb = i < 0 || j < 0 || j >= n ? [216, 152, 81] : expected(i, j)[1];
+      image.data.set(rgb, 4 * (y * width + x));
+    }
+  const boards = v.locate(image, n);
+  assert.equal(boards.length, 1);
+  const { corners } = boards[0];
+  for (const i of [1, 2]) assert.ok(Math.abs(corners[i][0] - (left + side * n)) < 8);
+  const cells = v.scan(image, corners, n);
+  cells.forEach((cell, index) => {
+    const x = index % n,
+      y = Math.floor(index / n);
+    assert.equal(cell.type, expected(x, y)[0]);
+    assert.equal(cell.crowns, 0);
+    if (x === n - 1) assert.match(cell.note, /outside photo/);
+  });
+}
+console.log('Warm tabletop, shadowed terrain and clipped grid checks passed');
+
+// Glare on a lake must not compete with a green castle. In the cropped
+// column only a field with evidence of a mill merits an estimated crown.
+{
+  const width = 450,
+    height = 500;
+  const image = { width, height, data: new Uint8ClampedArray(width * height * 4) };
+  function block(x, y, w, h, rgb) {
+    for (let j = y; j < y + h; j++)
+      for (let i = x; i < x + w; i++) image.data.set(rgb, 4 * (j * width + i));
+  }
+  block(0, 0, width, height, [24, 103, 190]);
+  block(22, 22, 43, 43, [240, 240, 240]);
+  block(200, 200, 100, 100, [40, 79, 43]);
+  block(237, 237, 26, 26, [155, 189, 100]);
+  block(400, 0, 50, 200, [209, 154, 15]);
+  block(410, 130, 35, 40, [70, 25, 40]);
+  const cells = v.scan(image, [
+    [0, 0],
+    [500, 0],
+    [500, 500],
+    [0, 500],
+  ]);
+  assert.equal(cells[0].type, 'water');
+  assert.equal(cells[12].type, 'castle');
+  assert.equal(cells[4].crowns, 0);
+  assert.equal(cells[9].crowns, 1);
+  assert.match(cells[9].note, /estimated crown/);
+}
+console.log('Lake glare, green castle and cropped mill checks passed');

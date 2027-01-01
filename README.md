@@ -16,6 +16,8 @@ Take a photo of your Kingdomino board to count crowns and score each territory. 
 
 **Can’t open a HEIC photo?** If your browser interrupts the scan, export the photo as a JPEG or PNG on your device and try again.
 
+**Board partly outside the photo?** The scanner can use visible tile seams to estimate a clipped edge. Gray areas show where the photo ends. Check marked squares against the board, especially any estimated crown on a cropped mill. Retake the photo if you can’t verify a square.
+
 **Missing corners or gaps?** Select **Set corners by hand for irregular boards** before taking a photo. Line up the corners of the entire imaginary square, including the gaps. The scanner can mistake the tabletop for terrain even when the grid lines match. Mark each gap **Empty** and tap the starting square to set it to **Castle**, even if it’s off-center. Double-check crowns in large territories, where one extra crown can change the score by many points. If the same layout fits several ways, confirm the intended center before scoring the bonus.
 
 <details>

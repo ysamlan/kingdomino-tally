@@ -458,7 +458,10 @@ const Vision = (() => {
         if (hue > 300 && hue < 352 && ch > 55) pink++;
         // Very little blue survives in shadowed wheat. Adding the full
         // correction can otherwise turn these pixels into brown swamp.
-        if (cast && r > 75 && p[k + 1] > 0.45 * r && p[k + 2] < 0.08 * r && r - p[k + 1] > r * 0.21)
+        // Below the usual field brightness threshold, require stronger
+        // blue suppression to distinguish wheat from dark swamp.
+        const wheatBlue = r > 128 ? 0.12 : 0.08;
+        if (cast && r > 75 && p[k + 1] > 0.45 * r && p[k + 2] < wheatBlue * r && r - p[k + 1] > r * 0.21)
           votes.field++;
         else if (v < 110 && b >= g - 4 && r < b + 20 && (!cast || p[k + 1] < r + 5)) votes.mine++;
         else if (ch / v > 0.48 && hue >= 190 && hue < 241 && b > 122) votes.water++;
@@ -684,8 +687,9 @@ const Vision = (() => {
       crowns = 1;
       note = 'Possible mill under glare';
     }
+    const yellow = raw.field > 20 && raw.warm > 15;
     const castle =
-      (raw.field > 20 && raw.warm > 15 && brightEmblem(p, 'yellow')) ||
+      (yellow && brightEmblem(p, 'yellow')) ||
       (raw.forest + raw.grass > 30 && raw.white < 8 && brightEmblem(p, 'green')) ||
       raw.pink > 24 ||
       (raw.pink > 14 && raw.mine > 18) ||
@@ -705,6 +709,7 @@ const Vision = (() => {
       crowns,
       note,
       castle: castle && !crowns,
+      offsetEmblem: yellow && !castle && !crowns && brightEmblem(p, 'yellow', true),
       conf,
       stats,
       hasRedCrown: found.some((v) => v.score > 0.62),
@@ -712,7 +717,7 @@ const Vision = (() => {
   }
 
   // Yellow and green starting squares have a bright central emblem on a dark inset.
-  function brightEmblem(p, color) {
+  function brightEmblem(p, color, offset = false) {
     function green(x, y, yellowOnly = false) {
       let total = 0, count = 0;
       for (let j = y - 5; j <= y + 5; j++)
@@ -728,15 +733,14 @@ const Vision = (() => {
     // The emblem's prongs leave dark notches near the middle. Allow a
     // small grid offset in any orientation, keeping the inset test fixed.
     const center =
-      color === 'yellow'
+      offset
         ? Math.max(
-            green(56, 56, true),
             green(48, 56, true),
             green(64, 56, true),
             green(56, 48, true),
             green(56, 64, true),
           )
-        : green(56, 56);
+        : green(56, 56, color === 'yellow');
     const inset = Math.max(green(30, 30), green(82, 30), green(30, 82), green(82, 82));
     // A lit yellow castle can have a relatively bright inset. A green
     // castle needs a dark surround to distinguish it from a meadow.
@@ -856,6 +860,9 @@ const Vision = (() => {
       if (classic.filter(Boolean).length >= 2)
         cells.forEach((cell, i) => readClassic(cell, classic[i]));
     }
+    // A bright spot on wheat should never displace a stronger castle match.
+    if (!cells.some((cell) => cell.castle))
+      for (const cell of cells) if (cell.offsetEmblem && !cell.crowns) cell.castle = true;
     const table = tableColor(img, map, n);
     if (table)
       cells.forEach((cell, i) => {

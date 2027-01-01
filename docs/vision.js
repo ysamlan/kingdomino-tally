@@ -43,10 +43,12 @@ const Vision = (() => {
     return { r, rg, rb };
   }
   // A shadow can darken the wood. A darker patch with more blue
-  // than the table is more likely to be a brown tile.
+  // than the table is more likely to be a brown tile. Conversely, wheat
+  // can match both channel differences but retain almost no blue.
   function woodPixel(r, g, b, cast) {
     return (
       cast &&
+      b >= (cast.r - cast.rb) * 0.4 &&
       r > cast.r - 42 &&
       Math.abs(r - g - cast.rg) < 23 &&
       Math.abs(r - b - cast.rb) < 36 &&
@@ -456,7 +458,10 @@ const Vision = (() => {
         if (hue > 300 && hue < 352 && ch > 55) pink++;
         // Very little blue survives in shadowed wheat. Adding the full
         // correction can otherwise turn these pixels into brown swamp.
-        if (cast && r > 75 && p[k + 1] > 0.45 * r && p[k + 2] < 0.12 * r && r - p[k + 1] > r * 0.21)
+        // Below the usual field brightness threshold, require stronger
+        // blue suppression to distinguish wheat from dark swamp.
+        const wheatBlue = r > 128 ? 0.12 : 0.08;
+        if (cast && r > 75 && p[k + 1] > 0.45 * r && p[k + 2] < wheatBlue * r && r - p[k + 1] > r * 0.21)
           votes.field++;
         else if (v < 110 && b >= g - 4 && r < b + 20 && (!cast || p[k + 1] < r + 5)) votes.mine++;
         else if (ch / v > 0.48 && hue >= 190 && hue < 241 && b > 122) votes.water++;
@@ -622,6 +627,8 @@ const Vision = (() => {
       // Clipped, weak matches can belong to the neighboring square.
       if (v.score < 0.54 && Math.min(v.x, v.y, S - v.x, S - v.y) < 12) continue;
       let red = 0,
+        deepRed = 0,
+        cream = 0,
         white = 0,
         gold = 0;
       for (let y = Math.max(0, v.y - 12); y < Math.min(v.y + 13, S); y++)
@@ -631,6 +638,8 @@ const Vision = (() => {
             g = p[k + 1],
             b = p[k + 2];
           if (r > 140 && r > g * 1.05 && r > 1.45 * b && g > 95) gold++;
+          if (r > 145 && r > g * 2.5 && r > b * 2) deepRed++;
+          if (r > 175 && g > 125 && b > 70) cream++;
           if (r > 130 && r > g * 1.42 && r > b * 1.35) red++;
           if (Math.min(r, g, b) > 156 && Math.max(r, g, b) - Math.min(r, g, b) < 65) white++;
         }
@@ -649,6 +658,15 @@ const Vision = (() => {
         continue;
       if (Math.max(dx, dy) > 37 && !beside && v.score < 0.62 && white < 15) continue;
       if (
+        // Warm light tints the white outline and makes wheat itself read
+        // red. Require the deeper red band and a light rim for weak matches.
+        (corrected &&
+          type === 'field' &&
+          v.score > 0.41 &&
+          deepRed > 45 &&
+          cream > 30 &&
+          dx < 30 &&
+          dy < 30) ||
         (corrected && v.score > 0.51 && gold > 180 && red > 180 && dx < 30 && dy < 30) ||
         (v.score > 0.565 && (gold > 8 || white >= 3)) ||
         (v.score > 0.46 &&
@@ -669,8 +687,9 @@ const Vision = (() => {
       crowns = 1;
       note = 'Possible mill under glare';
     }
+    const yellow = raw.field > 20 && raw.warm > 15;
     const castle =
-      (raw.field > 20 && raw.warm > 15 && brightEmblem(p, 'yellow')) ||
+      (yellow && brightEmblem(p, 'yellow')) ||
       (raw.forest + raw.grass > 30 && raw.white < 8 && brightEmblem(p, 'green')) ||
       raw.pink > 24 ||
       (raw.pink > 14 && raw.mine > 18) ||
@@ -690,6 +709,7 @@ const Vision = (() => {
       crowns,
       note,
       castle: castle && !crowns,
+      offsetEmblem: yellow && !castle && !crowns && brightEmblem(p, 'yellow', true),
       conf,
       stats,
       hasRedCrown: found.some((v) => v.score > 0.62),
@@ -697,7 +717,7 @@ const Vision = (() => {
   }
 
   // Yellow and green starting squares have a bright central emblem on a dark inset.
-  function brightEmblem(p, color) {
+  function brightEmblem(p, color, offset = false) {
     function green(x, y, yellowOnly = false) {
       let total = 0, count = 0;
       for (let j = y - 5; j <= y + 5; j++)
@@ -710,7 +730,17 @@ const Vision = (() => {
         }
       return count >= 61 ? total / count : 0;
     }
-    const center = green(56, 56, color === 'yellow');
+    // The emblem's prongs leave dark notches near the middle. Allow a
+    // small grid offset in any orientation, keeping the inset test fixed.
+    const center =
+      offset
+        ? Math.max(
+            green(48, 56, true),
+            green(64, 56, true),
+            green(56, 48, true),
+            green(56, 64, true),
+          )
+        : green(56, 56, color === 'yellow');
     const inset = Math.max(green(30, 30), green(82, 30), green(30, 82), green(82, 82));
     // A lit yellow castle can have a relatively bright inset. A green
     // castle needs a dark surround to distinguish it from a meadow.
@@ -830,10 +860,16 @@ const Vision = (() => {
       if (classic.filter(Boolean).length >= 2)
         cells.forEach((cell, i) => readClassic(cell, classic[i]));
     }
+    // A bright spot on wheat should never displace a stronger castle match.
+    if (!cells.some((cell) => cell.castle))
+      for (const cell of cells) if (cell.offsetEmblem && !cell.crowns) cell.castle = true;
     const table = tableColor(img, map, n);
     if (table)
       cells.forEach((cell, i) => {
-        if (!cell.castle && !cell.crowns && cell.conf < 0.35 && matchesTable(tiles[i], table))
+        // Warm wood can vote strongly for wheat in the raw image and
+        // give no terrain votes at all after color correction.
+        const uncertain = cell.conf < 0.35 || (cell.type === 'field' && corrected?.[i] === null);
+        if (!cell.castle && !cell.crowns && uncertain && matchesTable(tiles[i], table))
           cells[i] = { type: 'empty', crowns: 0, note: 'Check gap' };
       });
     const center = (cells.length - 1) / 2;

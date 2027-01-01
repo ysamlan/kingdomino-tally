@@ -268,27 +268,44 @@ for (const n of [5, 7]) {
       assert.ok(Math.abs(x - (i === 1 || i === 2 ? width - 70 : 70)) < 6);
       assert.ok(Math.abs(y - (i >= 2 ? width - 70 : 70)) < 6);
     }
-    const grid = v.scan(image, corners, n);
-    grid.forEach((cell, i) => {
-      const expected = types[((i % n) + Math.floor(i / n)) % types.length];
-      assert.equal(
-        cell.type,
-        expected,
-        `${n}×${n} on ${table}, square ${i} expected ${expected} got ${cell.type}`,
-      );
-    });
+    function verifyTerrain() {
+      const grid = v.scan(image, corners, n);
+      grid.forEach((cell, i) => {
+        const expected = types[((i % n) + Math.floor(i / n)) % types.length];
+        assert.equal(
+          cell.type,
+          expected,
+          `${n}×${n} on ${table}, square ${i} expected ${expected} got ${cell.type}`,
+        );
+      });
+    }
+    verifyTerrain();
+    if (n !== 5 || table[0] !== 216) continue;
+    // Even a board with several saturated fields does not necessarily
+    // need correction. Mix gray rock into mines to test split votes.
+    for (const blue of [11, 8, 3]) {
+      for (let y = 0; y < 500; y++)
+        for (let x = 0; x < 500; x++) {
+          const type = types[(Math.floor(x / 100) + Math.floor(y / 100)) % types.length];
+          const k = 4 * ((y + 70) * width + x + 70);
+          if (type === 'field') image.data[k + 2] = blue;
+          if (type === 'mine' && (Math.floor(x / 4) + Math.floor(y / 4)) % 2)
+            image.data.set([120, 118, 120], k);
+        }
+      verifyTerrain();
+    }
   }
 }
 console.log('Textured table boundaries and neutral terrain checks passed');
 
-// Neutral padding in the preview must never cast terrain votes. The first
-// column is wheat, so this also exercises the warm color correction.
+// Neutral padding must never cast terrain votes. Use warm wheat and
+// shadowed forest so the scanner applies the color correction.
 for (const width of [550, 540]) {
   const image = { width, height: 700, data: new Uint8ClampedArray(width * 700 * 4) };
   const colors = [
     [220, 139, 3],
     [50, 50, 65],
-    [35, 126, 95],
+    [74, 88, 52],
     [24, 103, 190],
     [150, 175, 32],
   ];
@@ -302,6 +319,7 @@ for (const width of [550, 540]) {
   const cells = v.scan(image, board.corners, 5);
   for (let i = 0; i < 25; i += 5) {
     assert.equal(cells[i + 1].type, 'mine');
+    assert.equal(cells[i + 2].type, 'forest');
     assert.equal(cells[i + 4].type, 'grass');
     assert.match(cells[i + 4].note, /outside photo/);
   }

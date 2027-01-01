@@ -613,11 +613,9 @@ const Vision = (() => {
   // leaving the scorer and manual corrections independent of the inventory.
   const maxCrowns = { forest: 1, field: 1, water: 1, grass: 2, swamp: 2, mine: 3, empty: 0 };
 
-  function readCell(p, cast) {
-    const original = terrain(p);
+  function readCell(p, original, corrected) {
     const raw = original.stats;
-    // Preserve clearly recognizable dark blue-gray mines.
-    const { type, conf, stats } = cast && raw.mine < 60 ? terrain(p, cast) : original;
+    const { type, conf, stats } = corrected || original;
     const peaks = findCrowns(p);
     const found = [];
     for (const v of peaks) {
@@ -651,7 +649,7 @@ const Vision = (() => {
         continue;
       if (Math.max(dx, dy) > 37 && !beside && v.score < 0.62 && white < 15) continue;
       if (
-        (cast && v.score > 0.51 && gold > 180 && red > 180 && dx < 30 && dy < 30) ||
+        (corrected && v.score > 0.51 && gold > 180 && red > 180 && dx < 30 && dy < 30) ||
         (v.score > 0.565 && (gold > 8 || white >= 3)) ||
         (v.score > 0.46 &&
           (white > 22 || (gold > 70 && gold < 340 && red > 100 && dx < 30 && dy < 32)) &&
@@ -661,7 +659,8 @@ const Vision = (() => {
         found.push(v);
     }
     let crowns = Math.min(found.length, maxCrowns[type]);
-    let note = conf < (cast ? 0.36 : 0.29) ? 'Check terrain' : '';
+    let note = conf < (corrected ? 0.36 : 0.29) ? 'Check terrain' : '';
+    if (type !== original.type && original.conf >= 0.5 && conf < original.conf) note = 'Check terrain';
     if (found.length > crowns || found.some((v) => v.score < 0.54)) note = 'Check crowns';
     if (raw.white >= 10) note = 'Glare';
     // A wheat mill has one crown. If the emblem is lost to a reflection,
@@ -685,7 +684,7 @@ const Vision = (() => {
         raw.warm > 10 &&
         raw.dark < 4 &&
         raw.white < 10 &&
-        !cast);
+        !corrected);
     return {
       type,
       crowns,
@@ -790,14 +789,33 @@ const Vision = (() => {
     return warm > pixels.length / 12 / 4;
   }
 
+  // Saturated wheat can occur in any lighting. Only use the wood-based
+  // correction if it increases mean terrain support by six percentage
+  // points across the board. Cap the forest bonus at one vote per pixel.
+  function correctedTerrain(tiles, original, wood) {
+    if (!wood || tiles.filter(hasWarmCast).length < 2) return null;
+    const corrected = tiles.map((p) => terrain(p, wood));
+    let gain = 0;
+    for (let i = 0; i < tiles.length; i++)
+      gain += Math.min(1, corrected[i].conf) - Math.min(1, original[i].conf);
+    if (gain < tiles.length * 0.06) return null;
+
+    return corrected.map((reading, i) => {
+      // Do not turn dark blue-gray rock into water or replace a reading
+      // when none of the corrected pixels voted for a terrain.
+      if (!reading.conf || (original[i].type === 'mine' && reading.type === 'water')) return null;
+      return reading;
+    });
+  }
+
   function scan(img, corners, n = 5) {
     const map = project(corners);
     const tiles = Array.from({ length: n * n }, (_, i) =>
       tile(img, map, i % n, Math.floor(i / n), n),
     );
-    const wood = woodCast(img);
-    const cast = wood && tiles.filter(hasWarmCast).length >= 2 ? wood : null;
-    const cells = tiles.map((p) => readCell(p, cast));
+    const original = tiles.map((p) => terrain(p));
+    const corrected = correctedTerrain(tiles, original, woodCast(img));
+    const cells = tiles.map((p, i) => readCell(p, original[i], corrected?.[i]));
     // Require evidence across squares so a reflection on one tile can't
     // switch the entire board to the older color palette.
     if (!cells.some((cell) => cell.hasRedCrown)) {

@@ -43,10 +43,12 @@ const Vision = (() => {
     return { r, rg, rb };
   }
   // A shadow can darken the wood. A darker patch with more blue
-  // than the table is more likely to be a brown tile.
+  // than the table is more likely to be a brown tile. Conversely, wheat
+  // can match both channel differences but retain almost no blue.
   function woodPixel(r, g, b, cast) {
     return (
       cast &&
+      b >= (cast.r - cast.rb) * 0.4 &&
       r > cast.r - 42 &&
       Math.abs(r - g - cast.rg) < 23 &&
       Math.abs(r - b - cast.rb) < 36 &&
@@ -456,7 +458,7 @@ const Vision = (() => {
         if (hue > 300 && hue < 352 && ch > 55) pink++;
         // Very little blue survives in shadowed wheat. Adding the full
         // correction can otherwise turn these pixels into brown swamp.
-        if (cast && r > 75 && p[k + 1] > 0.45 * r && p[k + 2] < 0.12 * r && r - p[k + 1] > r * 0.21)
+        if (cast && r > 75 && p[k + 1] > 0.45 * r && p[k + 2] < 0.08 * r && r - p[k + 1] > r * 0.21)
           votes.field++;
         else if (v < 110 && b >= g - 4 && r < b + 20 && (!cast || p[k + 1] < r + 5)) votes.mine++;
         else if (ch / v > 0.48 && hue >= 190 && hue < 241 && b > 122) votes.water++;
@@ -622,6 +624,8 @@ const Vision = (() => {
       // Clipped, weak matches can belong to the neighboring square.
       if (v.score < 0.54 && Math.min(v.x, v.y, S - v.x, S - v.y) < 12) continue;
       let red = 0,
+        deepRed = 0,
+        cream = 0,
         white = 0,
         gold = 0;
       for (let y = Math.max(0, v.y - 12); y < Math.min(v.y + 13, S); y++)
@@ -631,6 +635,8 @@ const Vision = (() => {
             g = p[k + 1],
             b = p[k + 2];
           if (r > 140 && r > g * 1.05 && r > 1.45 * b && g > 95) gold++;
+          if (r > 145 && r > g * 2.5 && r > b * 2) deepRed++;
+          if (r > 175 && g > 125 && b > 70) cream++;
           if (r > 130 && r > g * 1.42 && r > b * 1.35) red++;
           if (Math.min(r, g, b) > 156 && Math.max(r, g, b) - Math.min(r, g, b) < 65) white++;
         }
@@ -649,6 +655,15 @@ const Vision = (() => {
         continue;
       if (Math.max(dx, dy) > 37 && !beside && v.score < 0.62 && white < 15) continue;
       if (
+        // Warm light tints the white outline and makes wheat itself read
+        // red. Require the deeper red band and a light rim for weak matches.
+        (corrected &&
+          type === 'field' &&
+          v.score > 0.41 &&
+          deepRed > 45 &&
+          cream > 30 &&
+          dx < 30 &&
+          dy < 30) ||
         (corrected && v.score > 0.51 && gold > 180 && red > 180 && dx < 30 && dy < 30) ||
         (v.score > 0.565 && (gold > 8 || white >= 3)) ||
         (v.score > 0.46 &&
@@ -710,7 +725,18 @@ const Vision = (() => {
         }
       return count >= 61 ? total / count : 0;
     }
-    const center = green(56, 56, color === 'yellow');
+    // The emblem's prongs leave dark notches near the middle. Allow a
+    // small grid offset in any orientation, keeping the inset test fixed.
+    const center =
+      color === 'yellow'
+        ? Math.max(
+            green(56, 56, true),
+            green(48, 56, true),
+            green(64, 56, true),
+            green(56, 48, true),
+            green(56, 64, true),
+          )
+        : green(56, 56);
     const inset = Math.max(green(30, 30), green(82, 30), green(30, 82), green(82, 82));
     // A lit yellow castle can have a relatively bright inset. A green
     // castle needs a dark surround to distinguish it from a meadow.
@@ -833,7 +859,10 @@ const Vision = (() => {
     const table = tableColor(img, map, n);
     if (table)
       cells.forEach((cell, i) => {
-        if (!cell.castle && !cell.crowns && cell.conf < 0.35 && matchesTable(tiles[i], table))
+        // Warm wood can vote strongly for wheat in the raw image and
+        // give no terrain votes at all after color correction.
+        const uncertain = cell.conf < 0.35 || (cell.type === 'field' && corrected?.[i] === null);
+        if (!cell.castle && !cell.crowns && uncertain && matchesTable(tiles[i], table))
           cells[i] = { type: 'empty', crowns: 0, note: 'Check gap' };
       });
     const center = (cells.length - 1) / 2;

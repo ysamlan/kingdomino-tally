@@ -164,6 +164,29 @@ console.log('Irregular boards and 7x7 image scan passed');
   assert.equal(rotated[20].crowns, 1);
   assert.equal(rotated[15].crowns, 3);
   console.log('Off-center castle, tabletop gaps and classic crown checks passed');
+
+  // In very warm light, three fields can look like the table beside
+  // them. Dropping that partial row shifts the entire grid by a tile.
+  paint(0, 0, size, size, [203, 138, 57]);
+  paint(side, side, 3 * side, side, [178, 102, 0]);
+  paint(side, 2 * side, 5 * side, 4 * side, [71, 84, 38]);
+  paint(5 * side, 5 * side, side, side, [125, 77, 14]);
+  // The bright part of the emblem sits slightly above the tile center.
+  paint(3 * side, 3 * side, side, side, [149, 85, 5]);
+  paint(3 * side + 38, 3 * side + 32, 36, 19, [227, 165, 18]);
+  // A cream outline with gold and red bands on one field.
+  paint(side + 14, side + 12, 16, 21, [235, 175, 115]);
+  paint(side + 16, side + 14, 12, 8, [238, 155, 3]);
+  paint(side + 16, side + 22, 12, 9, [185, 39, 7]);
+  const [board] = v.locate(img);
+  for (const i of [0, 1]) assert.ok(Math.abs(board.corners[i][1] - side) < 6);
+  const warm = v.scan(img, board.corners);
+  assert.deepEqual(warm.slice(0, 5).map((c) => c.type), ['field', 'field', 'field', 'empty', 'empty']);
+  assert.equal(warm[12].type, 'castle');
+  assert.equal(warm[24].type, 'swamp');
+  assert.equal(warm[0].crowns, 1);
+  assert.equal(score(warm, 5, { middle: true, full: true }).total, 13);
+  console.log('Partial wheat row, yellow castle and warm crown checks passed');
 }
 
 // Warm light makes a wooden table as saturated as wheat. The right edge

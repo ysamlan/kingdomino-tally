@@ -113,6 +113,18 @@ console.log('Irregular boards and 7x7 image scan passed');
     [14, 17],
   );
 
+  const original = img.data.slice();
+  // A pale meadow center lacks the castle's dark inset. A narrow strip
+  // of glare on the yellow castle should not eliminate the real candidate.
+  paint(4 * side, side, side, side, [140, 170, 43]);
+  paint(4 * side + 39, side + 39, 34, 34, [225, 235, 170]);
+  assert.equal(v.scan(img, bounds)[6].type, 'castle');
+  paint(2 * side + 12, 2 * side, 12, side, [245, 245, 245]);
+  const glare = v.scan(img, bounds);
+  assert.equal(glare[6].type, 'castle');
+  assert.equal(glare[3].type, 'grass');
+  img.data.set(original);
+
   function band(x, y) {
     const white = [240, 240, 240];
     paint(x - 10, y - 9, 21, 8, [230, 189, 35]);
@@ -231,6 +243,7 @@ for (const n of [5, 7]) {
     [[120, 120, 125], 20],
     [[190, 140, 100], 20],
     [[216, 152, 81], 10],
+    [[190, 120, 85], 0],
   ]) {
     let seed = 13;
     for (let y = 0; y < width; y++)
@@ -245,6 +258,9 @@ for (const n of [5, 7]) {
             : colors[(i + j) % colors.length];
         image.data.set(rgb, 4 * (y * width + x));
       }
+    // One saturated wheat square alone must not trigger a correction.
+    for (let y = 70; y < 170; y++)
+      for (let x = 70; x < 170; x++) image.data.set([220, 139, 3], 4 * (y * width + x));
     const boards = v.locate(image, n);
     assert.equal(boards.length, 1);
     const { corners } = boards[0];

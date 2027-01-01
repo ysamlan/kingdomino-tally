@@ -671,9 +671,8 @@ const Vision = (() => {
       note = 'Possible mill under glare';
     }
     const castle =
-      (((raw.field > 20 && raw.warm > 15) || raw.forest + raw.grass > 30) &&
-        raw.white < 8 &&
-        brightEmblem(p)) ||
+      (raw.field > 20 && raw.warm > 15 && brightEmblem(p, 135)) ||
+      (raw.forest + raw.grass > 30 && raw.white < 8 && brightEmblem(p, 100)) ||
       raw.pink > 24 ||
       (raw.pink > 14 && raw.mine > 18) ||
       (raw.water > 20 &&
@@ -699,16 +698,17 @@ const Vision = (() => {
   }
 
   // Yellow and green starting squares have a bright central emblem on a dark inset.
-  function brightEmblem(p) {
+  function brightEmblem(p, maxInset) {
     function green(x, y) {
       let total = 0;
       for (let j = y - 5; j <= y + 5; j++)
         for (let i = x - 5; i <= x + 5; i++) total += p[(j * S + i) * 3 + 1];
       return total / 121;
     }
-    return (
-      green(56, 56) > 40 + Math.max(green(30, 30), green(82, 30), green(30, 82), green(82, 82))
-    );
+    // A reflection on bright wheat or a pale patch in a meadow can
+    // provide contrast without the surrounding dark inset.
+    const inset = Math.max(green(30, 30), green(82, 30), green(30, 82), green(82, 82));
+    return inset < maxInset && green(56, 56) > inset + 40;
   }
 
   // Only reclassify uncertain squares when their colors match the surface
@@ -781,24 +781,22 @@ const Vision = (() => {
     }
   }
 
+  // Require suppressed blue across multiple tiles. One bright wheat
+  // square on a reddish table also occurs under neutral lighting.
+  function hasWarmCast(pixels) {
+    let warm = 0;
+    for (let k = 0; k < pixels.length; k += 12)
+      if (pixels[k] > 110 && pixels[k + 1] > 65 && pixels[k + 2] < 12) warm++;
+    return warm > pixels.length / 12 / 4;
+  }
+
   function scan(img, corners, n = 5) {
     const map = project(corners);
     const tiles = Array.from({ length: n * n }, (_, i) =>
       tile(img, map, i % n, Math.floor(i / n), n),
     );
-    // Require evidence of warm light on the tiles as well as the table.
-    // Look for suppressed blue in at least a quarter of a tile's samples.
     const wood = woodCast(img);
-    const cast =
-      wood &&
-      tiles.some((pixels) => {
-        let warm = 0;
-        for (let k = 0; k < pixels.length; k += 12)
-          if (pixels[k] > 110 && pixels[k + 1] > 65 && pixels[k + 2] < 12) warm++;
-        return warm > pixels.length / 12 / 4;
-      })
-        ? wood
-        : null;
+    const cast = wood && tiles.filter(hasWarmCast).length >= 2 ? wood : null;
     const cells = tiles.map((p) => readCell(p, cast));
     // Require evidence across squares so a reflection on one tile can't
     // switch the entire board to the older color palette.

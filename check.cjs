@@ -125,6 +125,18 @@ console.log('Irregular boards and 7x7 image scan passed');
   assert.equal(glare[3].type, 'grass');
   img.data.set(original);
 
+  // Glare on wheat can be brighter than the castle emblem. Vary overall
+  // exposure too, so a well-lit inset doesn't disqualify the real castle.
+  paint(4 * side, side, side, side, [184, 119, 20]);
+  paint(4 * side + 38, side + 38, 36, 36, [240, 240, 230]);
+  assert.equal(v.scan(img, bounds)[6].type, 'castle');
+  img.data.set(original);
+  for (const exposure of [1.27, 1.35]) {
+    img.data.set(original.map((value) => value * exposure));
+    assert.equal(v.scan(img, bounds)[6].type, 'castle');
+  }
+  img.data.set(original);
+
   function band(x, y) {
     const white = [240, 240, 240];
     paint(x - 10, y - 9, 21, 8, [230, 189, 35]);

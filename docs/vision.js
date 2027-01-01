@@ -670,8 +670,8 @@ const Vision = (() => {
       note = 'Possible mill under glare';
     }
     const castle =
-      (raw.field > 20 && raw.warm > 15 && brightEmblem(p, 135)) ||
-      (raw.forest + raw.grass > 30 && raw.white < 8 && brightEmblem(p, 100)) ||
+      (raw.field > 20 && raw.warm > 15 && brightEmblem(p, 'yellow')) ||
+      (raw.forest + raw.grass > 30 && raw.white < 8 && brightEmblem(p, 'green')) ||
       raw.pink > 24 ||
       (raw.pink > 14 && raw.mine > 18) ||
       (raw.water > 20 &&
@@ -697,17 +697,24 @@ const Vision = (() => {
   }
 
   // Yellow and green starting squares have a bright central emblem on a dark inset.
-  function brightEmblem(p, maxInset) {
-    function green(x, y) {
-      let total = 0;
+  function brightEmblem(p, color) {
+    function green(x, y, yellowOnly = false) {
+      let total = 0, count = 0;
       for (let j = y - 5; j <= y + 5; j++)
-        for (let i = x - 5; i <= x + 5; i++) total += p[(j * S + i) * 3 + 1];
-      return total / 121;
+        for (let i = x - 5; i <= x + 5; i++) {
+          const k = (j * S + i) * 3;
+          // A reflection can be very bright, but lacks the yellow pigment.
+          if (yellowOnly && p[k] - p[k + 2] < 40) continue;
+          total += p[k + 1];
+          count++;
+        }
+      return count >= 61 ? total / count : 0;
     }
-    // A reflection on bright wheat or a pale patch in a meadow can
-    // provide contrast without the surrounding dark inset.
+    const center = green(56, 56, color === 'yellow');
     const inset = Math.max(green(30, 30), green(82, 30), green(30, 82), green(82, 82));
-    return inset < maxInset && green(56, 56) > inset + 40;
+    // A lit yellow castle can have a relatively bright inset. A green
+    // castle needs a dark surround to distinguish it from a meadow.
+    return center > inset + 40 && (color === 'yellow' ? inset < 0.7 * center : inset < 100);
   }
 
   // Only reclassify uncertain squares when their colors match the surface
